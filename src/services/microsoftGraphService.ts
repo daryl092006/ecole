@@ -259,7 +259,7 @@ export async function provisionM365Account(params: {
     const userData = await createRes.json();
     const userId = userData.id as string;
 
-    // Assigner la licence étudiante si SKU configuré
+    // Assigner la licence étudiante si SKU configuré (en désactivant INTUNE_O365 qui n'est pas activé sur le tenant)
     const studentSkuId = process.env.AZURE_STUDENT_SKU_ID;
     if (studentSkuId) {
       await fetch(`https://graph.microsoft.com/v1.0/users/${userId}/assignLicense`, {
@@ -269,7 +269,12 @@ export async function provisionM365Account(params: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          addLicenses: [{ skuId: studentSkuId }],
+          addLicenses: [
+            {
+              skuId: studentSkuId,
+              disabledPlans: ['882e1d05-acd1-4ccb-8708-6ee03664b117'],
+            },
+          ],
           removeLicenses: [],
         }),
       });

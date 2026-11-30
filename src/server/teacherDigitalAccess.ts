@@ -131,7 +131,7 @@ export async function completeTeacherDigitalAccess(client: SupabaseClient, input
         passwordProfile: { password: microsoftPassword, forceChangePasswordNextSignIn: true },
       });
       microsoftId = microsoftUser.id;
-      try { await graph(`users/${microsoftUser.id}/assignLicense`, { addLicenses: [{ skuId: sku.skuId }], removeLicenses: [] }); }
+      try { await graph(`users/${microsoftUser.id}/assignLicense`, { addLicenses: [{ skuId: sku.skuId, disabledPlans: ['882e1d05-acd1-4ccb-8708-6ee03664b117'] }], removeLicenses: [] }); }
       catch (error) { if (error instanceof ProvisionError && error.code === 'NETWORK_AMBIGUOUS') throw error; throw new ProvisionError('LICENSE_REJECTED'); }
     }
     institutionalEmail = microsoftUser.userPrincipalName.toLowerCase();
