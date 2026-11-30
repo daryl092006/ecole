@@ -166,8 +166,16 @@ function ScheduleManager() {
     } : {}) });
   };
 
+  const getDefaultScheduleDay = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const min = dateMin;
+    const max = dateMax;
+    if ((!min || today >= min) && (!max || today <= max)) return today;
+    return min || today;
+  };
+
   const applySingleQuickSlot = (startHour: string, endHour: string) => {
-    const currentDay = form.startsAt ? form.startsAt.slice(0, 10) : (directory.assignments.find(a => a.id === form.assignmentId)?.validFrom || new Date().toISOString().slice(0, 10));
+    const currentDay = form.startsAt ? form.startsAt.slice(0, 10) : getDefaultScheduleDay();
     setForm(prev => ({
       ...prev,
       startsAt: `${currentDay}T${startHour}`,
@@ -780,7 +788,7 @@ function ScheduleManager() {
       {isMultiCreate && (
         <fieldset className="card">
           <legend>Dates et horaires des séances</legend>
-          <ScheduleDatePicker dates={selectedDates} onChange={setSelectedDates} min={dateMin} max={dateMax} initialDate={form.startsAt.slice(0, 10) || assignment?.validFrom || dateMin || new Date().toISOString().slice(0, 10)} />
+          <ScheduleDatePicker dates={selectedDates} onChange={setSelectedDates} min={dateMin} max={dateMax} initialDate={form.startsAt.slice(0, 10) || getDefaultScheduleDay()} />
           <div className="form-group">
             <span className="form-label">Créneaux horaires rapides</span>
             <div className="btn-group mb-1">

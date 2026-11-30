@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import SecondaryDetails from './SecondaryDetails';
 
 export interface CalendarSession {
@@ -88,6 +88,16 @@ export default function ScheduleCalendar({
   const [selectedMonth, setSelectedMonth] = useState<string>(() => {
     return clampMonth(defaultDateStr.slice(0, 7));
   });
+
+  useEffect(() => {
+    if (!validPeriod || !period?.id) return;
+    const nextDefault = inPeriod(todayStr)
+      ? todayStr
+      : dated[0]?.start.slice(0, 10) || period.starts_on || todayStr;
+    setCurrentWeekMondayStr(formatIsoDate(getMonday(parseIsoDate(nextDefault))));
+    setSelectedMonth(clampMonth(nextDefault.slice(0, 7)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period?.id, period?.starts_on, period?.ends_on]);
 
   if (!validPeriod) {
     return (
