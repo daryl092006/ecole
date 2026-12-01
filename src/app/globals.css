@@ -6410,3 +6410,16 @@ form > .btn-group > button[type="submit"].btn-primary:last-child { margin-inline
 .timetable-pill-past { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; background: #e2e8f0; color: #475569; }
 .schedule-secondary-list { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; }
 .detail-drawer-body > .record-details-grid + .btn-group { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+
+.attendance-filters { display: flex; flex-direction: column; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
+.attendance-filters .form-group { margin-bottom: 0; }
+.attendance-filter-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.attendance-session-banner { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px 20px; margin-bottom: 16px; }
+.attendance-session-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 320px; }
+.attendance-session-info h2 { margin: 2px 0 0; font-size: 1.05rem; line-height: 1.35; }
+.attendance-session-info p { margin: 0; }
+@media (max-width: 768px) {
+  .attendance-filter-row { grid-template-columns: 1fr; }
+  .attendance-session-banner { flex-direction: column; align-items: stretch; }
+  .attendance-header-actions > .btn { flex: 1 1 140px; justify-content: center; }
+}

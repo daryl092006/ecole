@@ -14,12 +14,18 @@ import DrawerActions from '@/components/ui/DrawerActions';
 import HistoricalWorkspace from '@/components/modules/history/HistoricalWorkspace';
 import StudentRecordDialog from '../StudentRecordDialog';
 import PageHeader from '@/components/ui/PageHeader';
+import SearchableSelect from '@/components/ui/SearchableSelect';
 
 type Draft = { status: AttendanceStatus | ''; arrivedAt: string; leftAt: string; lateMinutes: string; comment: string };
 type Operation = { kind: 'students' } | { kind: 'teacher' } | { kind: 'review'; justification: AttendanceJustification; decision: 'VALIDE' | 'REFUSE' };
+type PeriodFilter = 'ALL' | 'TODAY' | 'WEEK' | 'PAST' | 'UPCOMING';
 const local = (value: string | null) => value ? new Date(Date.parse(value) - new Date(value).getTimezoneOffset() * 60000).toISOString().slice(0, 19) : '';
 const instant = (value: string) => value ? new Date(value).toISOString() : null;
 const date = (value: string | null) => value ? new Date(value).toLocaleString('fr-FR') : 'Non renseigné';
+const formatShortDay = (value: string) => new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Africa/Lome' }).format(new Date(value));
+const formatFullDay = (value: string) => new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lome' }).format(new Date(value));
+const formatHour = (value: string) => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lome' }).format(new Date(value));
+const lomeDateKey = (value: string | Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lome' }).format(typeof value === 'string' ? new Date(value) : value);
 const justificationStatus = { EN_ATTENTE: 'En attente', VALIDE: 'Accepté', REFUSE: 'Refusé' };
 const summary = (entry: Draft) => `${entry.status ? ATTENDANCE_LABELS[entry.status] : 'Non renseigné'} · arrivée ${entry.arrivedAt || 'non renseignée'} · départ ${entry.leftAt || 'non renseigné'} · retard ${entry.lateMinutes || 'non renseigné'} min · ${entry.comment || 'sans commentaire'}`;
 
@@ -32,6 +38,7 @@ export default function AttendanceWorkspace() {
   const [reload, setReload] = useState(0);
   const [selectedId, setSelectedId] = useState('');
   const [groupFilter, setGroupFilter] = useState('');
+  const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('ALL');
   const [modeFilter, setModeFilter] = useState<'ALL' | 'EN_LIGNE' | 'PRESENTIEL'>('ALL');
   const [operation, setOperation] = useState<Operation | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -56,15 +63,38 @@ export default function AttendanceWorkspace() {
   if (loading) return <LoadingState label="Chargement des feuilles de présence…" variant="table" />;
   if (error || !directory) return <ErrorState title="Présences indisponibles" message={error || 'Les feuilles de présence n’ont pas pu être chargées.'} onRetry={() => setReload(value => value + 1)} />;
   if (archives) return <div><button className="btn btn-outline" onClick={() => setArchives(false)}>Revenir aux feuilles de présence</button><HistoricalWorkspace section="acad_attendance" /></div>;
+  const nowMs = Date.now();
+  const todayKey = lomeDateKey(new Date(nowMs));
+  const weekStartMs = nowMs - 3 * 86400000;
+  const weekEndMs = nowMs + 7 * 86400000;
   const sessionGroupLabel = (label: string) => label.split(' · ')[0]?.trim() || 'Groupe';
+  const sessionSubjectLabel = (label: string) => label.split(' · ').slice(1).join(' · ').trim() || label;
   const availableGroups = Array.from(new Set(directory.sessions.map(row => sessionGroupLabel(row.label)))).sort((a, b) => a.localeCompare(b, 'fr'));
-  const filteredSessions = directory.sessions.filter(row => {
+  const sessionsByGroupAndPeriod = directory.sessions.filter(row => {
     if (groupFilter && sessionGroupLabel(row.label) !== groupFilter) return false;
-    if (modeFilter === 'EN_LIGNE') return row.mode === 'EN_LIGNE';
-    if (modeFilter === 'PRESENTIEL') return row.mode !== 'EN_LIGNE';
+    const startMs = Date.parse(row.startsAt);
+    const endMs = Date.parse(row.endsAt);
+    if (periodFilter === 'TODAY') return lomeDateKey(row.startsAt) === todayKey;
+    if (periodFilter === 'WEEK') return Number.isFinite(startMs) && startMs >= weekStartMs && startMs <= weekEndMs;
+    if (periodFilter === 'PAST') return Number.isFinite(endMs) && endMs <= nowMs;
+    if (periodFilter === 'UPCOMING') return Number.isFinite(endMs) && endMs > nowMs;
     return true;
   });
-  const session = filteredSessions.find(row => row.id === selectedId) || filteredSessions[0];
+  const filteredSessions = sessionsByGroupAndPeriod
+    .filter(row => {
+      if (modeFilter === 'EN_LIGNE') return row.mode === 'EN_LIGNE';
+      if (modeFilter === 'PRESENTIEL') return row.mode !== 'EN_LIGNE';
+      return true;
+    })
+    .sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+  const closestDefaultSession = filteredSessions.length
+    ? filteredSessions.reduce((best, candidate) => {
+        const bestDist = Math.abs(Date.parse(best.startsAt) - nowMs);
+        const candDist = Math.abs(Date.parse(candidate.startsAt) - nowMs);
+        return candDist < bestDist ? candidate : best;
+      })
+    : undefined;
+  const session = filteredSessions.find(row => row.id === selectedId) || closestDefaultSession;
   const previous = (enrollmentId: string): Draft => {
     const row = session?.attendances.find(item => item.enrollmentId === enrollmentId);
     return { status: row?.status || '', arrivedAt: local(row?.arrivedAt || null), leftAt: local(row?.leftAt || null), lateMinutes: row?.lateMinutes == null ? '' : String(row.lateMinutes), comment: row?.comment || '' };
@@ -191,54 +221,103 @@ export default function AttendanceWorkspace() {
     {success && <p role="status" className="attendance-success">{success}</p>}
     {fileError && <p role="alert" className="restricted-box">{fileError}</p>}
     <section className="card attendance-session-sheet">
-      <div className="form-grid">
-        <label className="form-group">Classe / Groupe
-          <select className="select-input" value={groupFilter} onChange={event => { setGroupFilter(event.target.value); setSelectedId(''); }}>
-            <option value="">Tous les groupes ({availableGroups.length})</option>
-            {availableGroups.map(groupName => (
-              <option key={groupName} value={groupName}>{groupName}</option>
-            ))}
-          </select>
-        </label>
-        <label className="form-group">Modalité de séance
-          <select className="select-input" value={modeFilter} onChange={event => { setModeFilter(event.target.value as 'ALL' | 'EN_LIGNE' | 'PRESENTIEL'); setSelectedId(''); }}>
-            <option value="ALL">Toutes les séances ({directory.sessions.length})</option>
-            <option value="EN_LIGNE">Cours en ligne ({directory.sessions.filter(row => row.mode === 'EN_LIGNE').length})</option>
-            <option value="PRESENTIEL">Présentiel ({directory.sessions.filter(row => row.mode !== 'EN_LIGNE').length})</option>
-          </select>
-        </label>
-        <label className="form-group">Séance
-          <select className="select-input" value={session?.id || ''} onChange={event => setSelectedId(event.target.value)}>
-            {!filteredSessions.length && <option value="">Aucune séance</option>}
-            {filteredSessions.map(row => <option key={row.id} value={row.id}>{row.mode === 'EN_LIGNE' ? '[En ligne] ' : ''}{date(row.startsAt)} · {row.label}</option>)}
-          </select>
-        </label>
+      <div className="attendance-filters">
+        <div className="attendance-filter-row">
+          <div className="form-group">
+            <label className="form-label" htmlFor="attendance-group-filter">Classe / Groupe</label>
+            <SearchableSelect
+              id="attendance-group-filter"
+              label="Classe / Groupe"
+              placeholder={`Tous les groupes (${availableGroups.length})`}
+              searchPlaceholder="Rechercher un groupe…"
+              value={groupFilter}
+              options={[
+                { value: '', label: `Tous les groupes (${availableGroups.length})` },
+                ...availableGroups.map(groupName => ({ value: groupName, label: groupName })),
+              ]}
+              onChange={next => { setGroupFilter(next); setSelectedId(''); }}
+            />
+          </div>
+          <label className="form-group">Période
+            <select className="select-input" value={periodFilter} onChange={event => { setPeriodFilter(event.target.value as PeriodFilter); setSelectedId(''); }}>
+              <option value="ALL">Toutes les dates</option>
+              <option value="TODAY">Aujourd’hui</option>
+              <option value="WEEK">Cette semaine</option>
+              <option value="PAST">Séances passées</option>
+              <option value="UPCOMING">Séances à venir</option>
+            </select>
+          </label>
+          <label className="form-group">Modalité
+            <select className="select-input" value={modeFilter} onChange={event => { setModeFilter(event.target.value as 'ALL' | 'EN_LIGNE' | 'PRESENTIEL'); setSelectedId(''); }}>
+              <option value="ALL">Toutes ({sessionsByGroupAndPeriod.length})</option>
+              <option value="EN_LIGNE">En ligne ({sessionsByGroupAndPeriod.filter(row => row.mode === 'EN_LIGNE').length})</option>
+              <option value="PRESENTIEL">Présentiel ({sessionsByGroupAndPeriod.filter(row => row.mode !== 'EN_LIGNE').length})</option>
+            </select>
+          </label>
+        </div>
+        <div className="form-group">
+          <label className="form-label" htmlFor="attendance-session-select">Séance ({filteredSessions.length})</label>
+          <SearchableSelect
+            id="attendance-session-select"
+            label="Séance"
+            placeholder="Aucune séance pour ces filtres"
+            searchPlaceholder="Rechercher par matière, groupe, date ou enseignant…"
+            disabled={!filteredSessions.length}
+            value={session?.id || ''}
+            options={filteredSessions.map(row => ({
+              value: row.id,
+              label: `${formatShortDay(row.startsAt)} · ${formatHour(row.startsAt)}–${formatHour(row.endsAt)} · ${sessionSubjectLabel(row.label)}`,
+              meta: `${sessionGroupLabel(row.label)}${row.mode === 'EN_LIGNE' ? ' · En ligne' : ''} · ${row.teacherName}`,
+            }))}
+            onChange={setSelectedId}
+          />
+        </div>
       </div>
-      {!directory.selectedYearId && <p>Choisissez une année précise pour enregistrer des présences.</p>}
-      {!session && <p>Aucune séance dans cette année et votre périmètre.</p>}
-    {session && <>
-      <div className="card-header"><div><h2>{session.label} {session.mode === 'EN_LIGNE' && <span className="pill pill-info">Cours en ligne</span>}</h2><p>{date(session.startsAt)} → {date(session.endsAt)} · {session.teacherName} · {session.status}</p>
-        {session.mode === 'EN_LIGNE' && (session.meetingUrl || session.recordingUrl) && <div className="btn-group mt-1">
-          {session.meetingUrl && <a className="btn btn-sm btn-outline" href={session.meetingUrl} target="_blank" rel="noopener noreferrer">Lien du cours en ligne</a>}
-          {session.recordingUrl && <button type="button" className="btn btn-sm btn-outline" onClick={() => {
-            const target = session;
-            setPlayback({ sessionId: target.id, title: `Enregistrement · ${target.label}`, url: null, inline: false, error: '' });
-            void loadCourseRecordingPlayback(activeRole, { sessionId: target.id })
-              .then(result => setPlayback(current => current?.sessionId === target.id ? { ...current, url: result.url, inline: Boolean(result.inline) } : current))
-              .catch(cause => setPlayback(current => current?.sessionId === target.id ? { ...current, error: cause instanceof Error ? cause.message : 'Lecture impossible.' } : current));
-          }}>Voir l’enregistrement</button>}
-        </div>}
-      </div>
-      {playback && (
-        <WorkPage title={playback.title} onClose={() => setPlayback(null)}>
-          {playback.error ? <p role="alert">{playback.error}</p> : playback.url && playback.inline ? (
-            <video className="course-recording-player" controls playsInline preload="metadata" src={playback.url}>
-              Votre navigateur ne prend pas en charge la lecture vidéo.
-            </video>
-          ) : playback.url ? <a className="btn btn-primary" href={playback.url} target="_blank" rel="noopener noreferrer">Ouvrir l’enregistrement</a>
-            : <LoadingState label="Préparation de l’enregistrement…" />}
-        </WorkPage>
-      )}
+      {!directory.selectedYearId && <p className="restricted-box">Choisissez une année précise pour enregistrer des présences.</p>}
+      {!session && <p className="cell-sub">Aucune séance ne correspond aux filtres sélectionnés.</p>}
+    {session && (() => {
+      const startMs = Date.parse(session.startsAt);
+      const endMs = Date.parse(session.endsAt);
+      const isCancelledOrPostponed = ['ANNULE', 'REPORTE'].includes(session.status);
+      const isPast = !isCancelledOrPostponed && (session.status === 'TERMINE' || (Number.isFinite(endMs) && endMs <= nowMs));
+      const isOngoing = !isCancelledOrPostponed && !isPast && (session.status === 'EN_COURS' || (Number.isFinite(startMs) && Number.isFinite(endMs) && startMs <= nowMs && endMs >= nowMs));
+      const statusLabel = session.status === 'ANNULE' ? 'Annulé' : session.status === 'REPORTE' ? 'Reporté' : isPast ? 'Terminé' : isOngoing ? 'En cours' : 'Planifié';
+      const statusPill = isCancelledOrPostponed ? 'pill-warning' : isPast ? 'pill-success' : isOngoing ? 'pill-info' : 'pill-default';
+      const presentCount = session.students.filter(s => effectiveTableStatus(s.enrollmentId) === 'PRESENT').length;
+      const absentCount = session.students.filter(s => ['ABSENT', 'ABSENT_JUSTIFIE'].includes(effectiveTableStatus(s.enrollmentId))).length;
+      const unrecordedCount = session.students.filter(s => !effectiveTableStatus(s.enrollmentId)).length;
+      return <>
+      <div className="attendance-session-banner">
+        <div className="attendance-session-info">
+          <div className="session-detail-badges">
+            <span className={`pill ${statusPill}`}>{statusLabel}</span>
+            {session.mode === 'EN_LIGNE' && <span className="pill pill-info">En ligne</span>}
+            <span className="pill pill-default">{session.students.length} étudiant(s)</span>
+            {presentCount > 0 && <span className="pill pill-success">{presentCount} présent(s)</span>}
+            {absentCount > 0 && <span className="pill pill-danger">{absentCount} absent(s)</span>}
+            {unrecordedCount > 0 && <span className="cell-sub">{unrecordedCount} non pointé(s)</span>}
+          </div>
+          <h2>{session.label}</h2>
+          <p className="cell-sub" style={{ textTransform: 'capitalize' }}>
+            {formatFullDay(session.startsAt)} · <strong>{formatHour(session.startsAt)} – {formatHour(session.endsAt)}</strong> · {session.teacherName}
+          </p>
+          {session.mode === 'EN_LIGNE' && ((!isPast && !isCancelledOrPostponed && session.meetingUrl) || session.recordingUrl) && (
+            <div className="btn-group mt-1">
+              {!isPast && !isCancelledOrPostponed && session.meetingUrl && (
+                <a className="btn btn-sm btn-outline" href={session.meetingUrl} target="_blank" rel="noopener noreferrer">Lien du cours en ligne</a>
+              )}
+              {session.recordingUrl && (
+                <button type="button" className="btn btn-sm btn-outline" onClick={() => {
+                  const target = session;
+                  setPlayback({ sessionId: target.id, title: `Enregistrement · ${target.label}`, url: null, inline: false, error: '' });
+                  void loadCourseRecordingPlayback(activeRole, { sessionId: target.id })
+                    .then(result => setPlayback(current => current?.sessionId === target.id ? { ...current, url: result.url, inline: Boolean(result.inline) } : current))
+                    .catch(cause => setPlayback(current => current?.sessionId === target.id ? { ...current, error: cause instanceof Error ? cause.message : 'Lecture impossible.' } : current));
+                }}>Voir l’enregistrement</button>
+              )}
+            </div>
+          )}
+        </div>
         {session.canRecordStudents && (
           <div className="btn-group attendance-header-actions">
             {session.students.length > 0 && (
@@ -255,7 +334,18 @@ export default function AttendanceWorkspace() {
               {pendingInlineChanges.length ? `Vérifier l’appel (${pendingInlineChanges.length})` : 'Saisir ou corriger les présences'}
             </button>
           </div>
-        )}</div>
+        )}
+      </div>
+      {playback && (
+        <WorkPage title={playback.title} onClose={() => setPlayback(null)}>
+          {playback.error ? <p role="alert">{playback.error}</p> : playback.url && playback.inline ? (
+            <video className="course-recording-player" controls playsInline preload="metadata" src={playback.url}>
+              Votre navigateur ne prend pas en charge la lecture vidéo.
+            </video>
+          ) : playback.url ? <a className="btn btn-primary" href={playback.url} target="_blank" rel="noopener noreferrer">Ouvrir l’enregistrement</a>
+            : <LoadingState label="Préparation de l’enregistrement…" />}
+        </WorkPage>
+      )}
         <ResponsiveTable className="data-table attendance-sheet-table"><thead><tr><th>Étudiant</th><th>Statut</th>{session.canRecordStudents && <th>Pointage (présent, absent ou en retard)</th>}<th>Observations</th></tr></thead><tbody>{session.students.map(student => {
           const attendance = session.attendances.find(row => row.enrollmentId === student.enrollmentId);
           const currentStatus = effectiveTableStatus(student.enrollmentId);
@@ -318,11 +408,16 @@ export default function AttendanceWorkspace() {
             {attendance?.reason && <div className="cell-sub">Motif : {attendance.reason}</div>}
           </td></tr>;
         })}{!session.students.length && <tr><td colSpan={session.canRecordStudents ? 4 : 3}>Aucun étudiant rattaché à ce groupe à la date de la séance.</td></tr>}</tbody></ResponsiveTable>
-    </>}
+    </>;
+    })()}
     </section>
     {session && <>
-      <section className="card"><h2>Présence enseignante</h2>{session.canRecordTeacher && <button className="btn btn-outline" onClick={() => open({ kind: 'teacher' })}>Enregistrer la présence enseignante</button>}
-        {session.teacherAttendances.map(row => <p key={row.id}>{row.teacherName} · {date(row.arrivedAt)} → {date(row.leftAt)}{row.comment && ` · ${row.comment}`}</p>)}{!session.teacherAttendances.length && <p>Aucun horaire enseignant enregistré.</p>}
+      <section className="card">
+        <div className="card-header">
+          <h2>Présence enseignante</h2>
+          {session.canRecordTeacher && <button className="btn btn-sm btn-outline" onClick={() => open({ kind: 'teacher' })}>Enregistrer la présence enseignante</button>}
+        </div>
+        {session.teacherAttendances.map(row => <p key={row.id}>{row.teacherName} · {date(row.arrivedAt)} → {date(row.leftAt)}{row.comment && ` · ${row.comment}`}</p>)}{!session.teacherAttendances.length && <p className="cell-sub">Aucun horaire enseignant enregistré.</p>}
       </section>
       {activeRole !== ROLES.DEL && <section className="card card-full"><h2>Justificatifs</h2><ResponsiveTable className="data-table"><thead><tr><th>Étudiant</th><th>Justificatif</th><th>Décision</th><th>Actions</th></tr></thead><tbody>{session.justifications.map(row => <tr key={row.id}>
         <td>{row.studentName}</td><td>{row.reason}</td><td>{justificationStatus[row.status]}{row.reviewReason && <div className="cell-sub">{row.reviewReason} · {date(row.reviewedAt)}</div>}</td>
