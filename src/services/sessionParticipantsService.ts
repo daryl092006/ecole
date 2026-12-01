@@ -57,7 +57,7 @@ export function visibleSessionParticipants(snapshot: RelationalSnapshot, context
     if (!participantGranted(snapshot, context, participant, yearId)) return false;
     if (context.role !== ROLES.DEL && context.role !== ROLES.STUD) return true;
     return !!context.studentId && rows('enrollments').some(enrollment => enrollment.student_id === context.studentId
-      && enrollmentParticipates(snapshot, session, participant, enrollment.id));
+      && enrollmentParticipates(snapshot, session, participant, enrollment.id, purpose === 'attendance' && context.role === ROLES.DEL));
   });
 }
 

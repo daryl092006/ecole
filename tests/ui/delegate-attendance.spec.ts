@@ -29,11 +29,13 @@ for (const width of [390, 1440]) {
     await expect(page.getByRole('heading', { name: 'Feuilles de présence', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Justificatifs', exact: true })).toHaveCount(0);
     await expect(page.getByRole('combobox', { name: 'Séance', exact: true }).locator('option')).toHaveCount(2);
-    await page.getByRole('button', { name: 'Saisir ou corriger les présences', exact: true }).click();
+    await page.getByRole('row').filter({ hasText: 'Élise Étudiante' }).getByRole('button', { name: '✓ Présent', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Saisir ou corriger les présences', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Vérifier l’appel (1)', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Émargement des étudiants', exact: true });
     const status = dialog.getByRole('combobox', { name: 'Présence de Élise Étudiante', exact: true });
     await expect(status.locator('option[value="DISPENSE"]')).toHaveAttribute('disabled', '');
-    await status.selectOption('PRESENT');
+    await expect(status).toHaveValue('PRESENT');
     
     await dialog.getByRole('button', { name: 'Vérifier les informations', exact: true }).click();
     expect(f.transactions).toHaveLength(0);

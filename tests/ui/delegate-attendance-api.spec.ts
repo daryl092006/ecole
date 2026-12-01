@@ -67,7 +67,9 @@ test('Le délégué ne dispense pas et ne décide pas des absences justifiées',
 
 test('Un étudiant ordinaire ne reçoit pas le droit de faire l’appel', async () => {
   const f = attendanceFixture(securityContext(ROLES.STUD, { studentId: a.student }));
-  expect((await f.get()).status).toBe(403);
+  const response = await f.get();
+  expect(response.status).toBe(200);
+  expect((await response.json()).sessions.every((session: { canRecordStudents: boolean }) => !session.canRecordStudents)).toBe(true);
   expect((await f.post({ action: 'record_students', sessionId: a.session, entries: [f.entry()] })).status).toBe(403);
   expect(f.transactions).toEqual([]);
 });

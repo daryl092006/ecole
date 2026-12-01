@@ -251,17 +251,12 @@ export default function AttendanceWorkspace() {
                 </button>
               </>
             )}
-            {pendingInlineChanges.length > 0 && (
-              <button type="button" className="btn btn-primary" onClick={openWithInlineChanges}>
-                Enregistrer l’appel ({pendingInlineChanges.length})
-              </button>
-            )}
-            <button type="button" className={pendingInlineChanges.length > 0 ? 'btn btn-outline' : 'btn btn-primary'} onClick={openWithInlineChanges}>
-              Saisir ou corriger les présences
+            <button type="button" className="btn btn-primary" onClick={openWithInlineChanges}>
+              {pendingInlineChanges.length ? `Vérifier l’appel (${pendingInlineChanges.length})` : 'Saisir ou corriger les présences'}
             </button>
           </div>
         )}</div>
-        <ResponsiveTable className="data-table attendance-sheet-table"><thead><tr><th>Étudiant</th><th>Statut</th>{session.canRecordStudents && <th>Pointage (Présent / Absent)</th>}<th>Observations</th></tr></thead><tbody>{session.students.map(student => {
+        <ResponsiveTable className="data-table attendance-sheet-table"><thead><tr><th>Étudiant</th><th>Statut</th>{session.canRecordStudents && <th>Pointage (présent, absent ou en retard)</th>}<th>Observations</th></tr></thead><tbody>{session.students.map(student => {
           const attendance = session.attendances.find(row => row.enrollmentId === student.enrollmentId);
           const currentStatus = effectiveTableStatus(student.enrollmentId);
           const isModifiedInline = Boolean(currentStatus) && currentStatus !== (attendance?.status || '');
@@ -289,6 +284,7 @@ export default function AttendanceWorkspace() {
                 <button
                   type="button"
                   className={`btn btn-sm ${currentStatus === 'PRESENT' ? 'btn-primary' : 'btn-outline'}`}
+                  aria-pressed={currentStatus === 'PRESENT'}
                   disabled={isStatusDisabled(student.enrollmentId, 'PRESENT')}
                   onClick={() => setInlineTableStatus(student.enrollmentId, 'PRESENT')}
                 >
@@ -297,6 +293,7 @@ export default function AttendanceWorkspace() {
                 <button
                   type="button"
                   className={`btn btn-sm ${currentStatus === 'ABSENT' ? 'btn-danger' : 'btn-outline'}`}
+                  aria-pressed={currentStatus === 'ABSENT'}
                   disabled={isStatusDisabled(student.enrollmentId, 'ABSENT')}
                   onClick={() => setInlineTableStatus(student.enrollmentId, 'ABSENT')}
                 >
@@ -305,6 +302,7 @@ export default function AttendanceWorkspace() {
                 <button
                   type="button"
                   className={`btn btn-sm ${currentStatus === 'RETARD' ? 'btn-primary' : 'btn-outline'}`}
+                  aria-pressed={currentStatus === 'RETARD'}
                   disabled={isStatusDisabled(student.enrollmentId, 'RETARD')}
                   onClick={() => setInlineTableStatus(student.enrollmentId, 'RETARD')}
                 >
@@ -350,7 +348,7 @@ export default function AttendanceWorkspace() {
         <fieldset className="permission-fieldset" disabled={saving}>
           {operation.kind === 'students' && <>
             <div className="attendance-bulk-bar">
-              <p>Cliquez sur <strong>Présent</strong> ou <strong>Absent</strong> pour chaque étudiant. Les lignes non cochées restent inchangées.</p>
+              <p>Pour chaque étudiant, choisissez <strong>Présent</strong>, <strong>Absent</strong> ou <strong>En retard</strong>. Vérifiez ensuite les changements avant de confirmer.</p>
               {session.students.length > 0 && (
                 <div className="btn-group">
                   <button type="button" className="btn btn-sm btn-outline" onClick={() => markAllStudents('PRESENT')}>

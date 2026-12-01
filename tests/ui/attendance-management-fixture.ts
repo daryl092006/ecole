@@ -31,6 +31,7 @@ export function attendanceFixture(context: PersistentContext = securityContext()
     if (rpc === 'escen_backend_snapshot') return failures.read ? { data: null, error: new Error('Read unavailable') } : { data: snapshot, error: null };
     if (rpc === 'escen_academic_year_context') return { data: { currentYearId: id.year }, error: null };
     if (!['escen_attendance_transaction', 'escen_delegate_attendance_transaction'].includes(rpc)) throw new Error(`RPC inattendue : ${rpc}`);
+    if (args.p_expected_revision !== snapshot.revision) return { data: null, error: new Error('Concurrent update') };
     transactionCalls.push({ name: rpc, args });
     const changes = args.p_changes as PersistentChange[];
     transactions.push(changes);

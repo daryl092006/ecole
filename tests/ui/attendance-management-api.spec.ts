@@ -16,7 +16,7 @@ test('Les feuilles et justificatifs restent liés aux séances autorisées, sans
   expect(JSON.stringify(directory)).not.toContain('secret/proof.pdf');
 });
 
-for (const role of [ROLES.ENS, ROLES.SURV, ROLES.IT]) test(`Émargement étudiant autorisé pour ${role}, correction motivée et révision conservées`, async () => {
+for (const role of [ROLES.SURV, ROLES.IT]) test(`Émargement étudiant autorisé pour ${role}, correction motivée et révision conservées`, async () => {
   const fixture = attendanceFixture(securityContext(role));
   const response = await fixture.post({ action: 'record_students', sessionId: a.session, entries: [fixture.entry()], reason: 'Correction après vérification' });
   expect(response.status).toBe(200);
@@ -28,16 +28,16 @@ for (const role of [ROLES.ENS, ROLES.SURV, ROLES.IT]) test(`Émargement étudian
 test('Un collègue et une séance non affectée au surveillant restent hors périmètre', async () => {
   for (const role of [ROLES.ENS, ROLES.SURV]) {
     const fixture = attendanceFixture(securityContext(role));
-    expect((await fixture.post({ action: 'record_students', sessionId: a.other, entries: [fixture.entry()], reason: 'Hors périmètre' })).status).toBe(404);
-    expect((await fixture.post({ action: 'record_students', sessionId: a.teacherSession, entries: [fixture.entry()], reason: 'Autre enseignant' })).status).toBe(404);
+    expect((await fixture.post({ action: 'record_students', sessionId: a.other, entries: [fixture.entry()], reason: 'Hors périmètre' })).status).toBe(role === ROLES.ENS ? 403 : 404);
+    expect((await fixture.post({ action: 'record_students', sessionId: a.teacherSession, entries: [fixture.entry()], reason: 'Autre enseignant' })).status).toBe(role === ROLES.ENS ? 403 : 404);
     expect(fixture.transactions).toEqual([]);
   }
 });
 
 test('Les habilitations ne se combinent pas pour couvrir groupe et site', async () => {
-  const context = securityContext(ROLES.ENS, { grants: [
-    { role_code: 'ENS', role_name: ROLES.ENS, site_id: id.otherSite, group_id: id.group, academic_year_id: id.year },
-    { role_code: 'ENS', role_name: ROLES.ENS, site_id: id.site, group_id: id.otherGroup, academic_year_id: id.year },
+  const context = securityContext(ROLES.SURV, { grants: [
+    { role_code: 'SURV', role_name: ROLES.SURV, site_id: id.otherSite, group_id: id.group, academic_year_id: id.year },
+    { role_code: 'SURV', role_name: ROLES.SURV, site_id: id.site, group_id: id.otherGroup, academic_year_id: id.year },
   ] });
   const fixture = attendanceFixture(context);
   expect((await fixture.post({ action: 'record_students', sessionId: a.session, entries: [fixture.entry()], reason: 'Périmètres distincts' })).status).toBe(404);
@@ -73,9 +73,16 @@ test('Motif absent, candidat extérieur, doublon, dates contradictoires et injec
     { ...command, entries: [{ ...fixture.entry(), lateMinutes: 1.5 }] },
     { ...command, recorded_by: uuid(9999) },
   ]) expect((await fixture.post(body)).status).toBe(400);
-  expect((await fixture.post({ ...command, entries: [fixture.entry('ABSENT_JUSTIFIE')] })).status).toBe(409);
   expect((await fixture.post({ ...command, revision: 0 })).status).toBe(409);
   expect(fixture.transactions).toEqual([]);
+});
+
+test('La gestion peut justifier une absence avec un motif', async () => {
+  const fixture = attendanceFixture();
+  const response = await fixture.post({ action: 'record_students', sessionId: a.session,
+    entries: [fixture.entry('ABSENT_JUSTIFIE')], reason: 'Justificatif vérifié' });
+  expect(response.status).toBe(200);
+  expect(fixture.transactions[0][0].record).toMatchObject({ status: 'ABSENT_JUSTIFIE', reason: 'Justificatif vérifié' });
 });
 
 test('La liste dépend de l’appartenance au groupe à la date de la séance', async () => {
@@ -85,13 +92,13 @@ test('La liste dépend de l’appartenance au groupe à la date de la séance', 
   expect(fixture.transactions).toEqual([]);
 });
 
-test('Un remplaçant voit et émarge sa séance ; le titulaire remplacé ne peut plus l’émarger', async () => {
+test('Les enseignants titulaire et remplaçant ne font pas l’appel', async () => {
   const substitute = attendanceFixture(securityContext(ROLES.ENS, { teacherId: uuid(21) }));
   substitute.snapshot.tables.sessions[0].replacement_teacher_id = uuid(21);
   substitute.snapshot.tables.teaching_assignments = [];
-  expect((await substitute.post({ action: 'record_students', sessionId: a.session, entries: [substitute.entry()], reason: 'Remplacement affecté' })).status).toBe(200);
+  expect((await substitute.post({ action: 'record_students', sessionId: a.session, entries: [substitute.entry()], reason: 'Remplacement affecté' })).status).toBe(403);
   const holder = attendanceFixture(securityContext(ROLES.ENS)); holder.snapshot.tables.sessions[0].replacement_teacher_id = uuid(21);
-  expect((await holder.post({ action: 'record_students', sessionId: a.session, entries: [holder.entry()], reason: 'Titulaire remplacé' })).status).toBe(404);
+  expect((await holder.post({ action: 'record_students', sessionId: a.session, entries: [holder.entry()], reason: 'Titulaire remplacé' })).status).toBe(403);
 });
 
 test('Un surveillant de salle d’examen accède uniquement à la séance de cette salle', async () => {
@@ -159,7 +166,7 @@ test('Un échec transactionnel ne renvoie aucun succès et ne modifie pas le sna
 
 test('Une année de travail inaccessible ne déclenche aucune lecture de secours sur une autre année', async () => {
   const fixture = attendanceFixture();
-  fixture.snapshot.tables.academic_years[0].archived_at = '2026-01-01T00:00:00Z';
+  for (const year of fixture.snapshot.tables.academic_years) year.archived_at = '2026-01-01T00:00:00Z';
   const response = await fixture.get('current');
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ revision: 4, selectedYearId: null, sessions: [] });

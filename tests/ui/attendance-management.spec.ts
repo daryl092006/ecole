@@ -59,7 +59,7 @@ for (const width of [360, 390, 1440]) {
     await review(dialog);
     await expect(dialog.getByText(/Avant : Présent/)).toBeVisible();
     await confirm(dialog);
-    await expect(page.getByRole('cell', { name: /En retard$/ })).toBeVisible();
+    await expect(page.getByRole('cell', { name: /^(Statut )?En retard$/ })).toBeVisible();
     expect(fixture.snapshot.tables.attendances[0].late_minutes).toBe(12);
     expect(fixture.transactions[1][0].record.reason).toBe('Correction de présence');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
@@ -91,7 +91,7 @@ for (const width of [360, 390, 1440]) {
     const dialog = page.getByRole('dialog', { name: 'Accepter le justificatif', exact: true });
     
     await review(dialog);
-    await expect(dialog.getByText(/dans la même transaction/)).toBeVisible();
+    await expect(dialog.getByText(/l’absence ou le retard sera immédiatement justifié/)).toBeVisible();
     expect(fixture.transactions).toHaveLength(0);
     await confirm(dialog);
     await expect(page.getByRole('cell', { name: /Absence justifiée$/ })).toBeVisible();
@@ -121,11 +121,12 @@ test('Un formulaire modifié protège sa saisie et la consultation seule n’aff
   await connected(page);
   await page.getByRole('button', { name: 'Saisir ou corriger les présences', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Émargement des étudiants', exact: true });
-  await dialog.getByLabel('Commentaire pour Élise Étudiante', { exact: true }).fill('Saisie à conserver');
-  page.once('dialog', popup => popup.dismiss());
+  await dialog.locator('details').filter({ has: page.getByLabel('Commentaire pour Élise Étudiante', { exact: true }) }).locator('summary').click();
+  await dialog.getByRole('textbox', { name: 'Commentaire pour Élise Étudiante', exact: true }).fill('Saisie à conserver');
   await page.keyboard.press('Escape');
+  await dialog.getByRole('button', { name: 'Continuer la saisie' }).click();
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel('Commentaire pour Élise Étudiante', { exact: true })).toHaveValue('Saisie à conserver');
+  await expect(dialog.getByRole('textbox', { name: 'Commentaire pour Élise Étudiante', exact: true })).toHaveValue('Saisie à conserver');
 });
 
 test('La consultation LOG conserve les données et retire les commandes d’écriture', async ({ page }) => {
