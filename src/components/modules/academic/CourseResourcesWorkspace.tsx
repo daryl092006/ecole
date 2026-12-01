@@ -545,12 +545,20 @@ export default function CourseResourcesWorkspace() {
             <tbody>
               {onlineOnlySessions.map(session => {
                 const win = formatSessionWindow(session.startsAt, session.endsAt);
-                const statusLabel = SESSION_STATUS_LABELS[session.status] || session.status;
+                const nowMs = Date.now();
+                const startMs = Date.parse(session.startsAt);
+                const endMs = Date.parse(session.endsAt);
+                const isCancelledOrPostponed = ['ANNULE', 'REPORTE'].includes(session.status);
+                const isPast = !isCancelledOrPostponed && (session.status === 'TERMINE' || (Number.isFinite(endMs) && endMs <= nowMs));
+                const isOngoing = !isCancelledOrPostponed && !isPast && (session.status === 'EN_COURS' || (Number.isFinite(startMs) && Number.isFinite(endMs) && startMs <= nowMs && endMs >= nowMs));
+                const statusLabel = session.status === 'ANNULE' ? 'Annulé' : session.status === 'REPORTE' ? 'Reporté' : isPast ? 'Terminé' : isOngoing ? 'En cours' : (SESSION_STATUS_LABELS[session.status] || 'Planifié');
+                const statusPill = isCancelledOrPostponed ? 'pill-warning' : isPast ? 'pill-success' : isOngoing ? 'pill-info' : 'pill-default';
                 return (
                   <tr key={session.id}>
                     <td className="course-metric-cell">
                       <strong>{win.dateLabel}</strong>
-                      <div className="cell-sub">{win.timeLabel} · {statusLabel}</div>
+                      <div className="cell-sub">{win.timeLabel}</div>
+                      <span className={`pill ${statusPill}`}>{statusLabel}</span>
                     </td>
                     <td>
                       <strong>{session.subjectName}</strong>
@@ -559,7 +567,7 @@ export default function CourseResourcesWorkspace() {
                     <td>{session.teacherName}</td>
                     <td className="course-metric-cell">
                       <div className="btn-group course-actions-group">
-                        {session.meetingUrl ? (
+                        {!isPast && !isCancelledOrPostponed && (session.meetingUrl ? (
                           <a
                             className="btn btn-sm btn-primary"
                             href={session.meetingUrl}
@@ -570,11 +578,11 @@ export default function CourseResourcesWorkspace() {
                           </a>
                         ) : (
                           <span className="cell-sub">Lien non généré</span>
-                        )}
+                        ))}
                         {session.recordingUrl ? (
                           <button
                             type="button"
-                            className="btn btn-sm btn-outline"
+                            className={`btn btn-sm ${isPast ? 'btn-primary' : 'btn-outline'}`}
                             onClick={() => void playRecording(session)}
                           >
                             Voir l’enregistrement de la séance
@@ -586,18 +594,20 @@ export default function CourseResourcesWorkspace() {
                       <div className="btn-group course-actions-group">
                         {directory.canScheduleOnline && (
                           <>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline"
-                              onClick={() => {
-                                setResourceUrl(session.meetingUrl || '');
-                                setReason('Création automatique du lien de cours en ligne Teams');
-                                setSaveError('');
-                                setOperation({ kind: 'generate_meeting_link', session });
-                              }}
-                            >
-                              {session.meetingUrl ? 'Lien Teams' : 'Créer lien Teams'}
-                            </button>
+                            {!isPast && !isCancelledOrPostponed && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline"
+                                onClick={() => {
+                                  setResourceUrl(session.meetingUrl || '');
+                                  setReason('Création automatique du lien de cours en ligne Teams');
+                                  setSaveError('');
+                                  setOperation({ kind: 'generate_meeting_link', session });
+                                }}
+                              >
+                                {session.meetingUrl ? 'Lien Teams' : 'Créer lien Teams'}
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="btn btn-sm btn-outline"

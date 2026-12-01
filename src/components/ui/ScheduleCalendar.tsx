@@ -184,18 +184,21 @@ export default function ScheduleCalendar({
   };
 
   // Helper to extract session details
+  const nowMs = now.getTime();
   const renderSessionCard = (session: CalendarSession) => {
     const subject = session.subject || session.title.split(' · ')[0] || session.title;
     const group = session.group || (session.title.includes(' · ') ? session.title.split(' · ')[1] : '');
     const teacher = session.teacher || (session.subtitle.includes(' · ') ? session.subtitle.split(' · ')[0] : session.subtitle);
     const room = session.room || (session.subtitle.includes(' · ') ? session.subtitle.split(' · ')[1] : '');
     const timeDisplay = `${session.start.slice(11, 16)}${session.end ? ` – ${session.end.slice(11, 16)}` : ''}`;
+    const endMs = Date.parse(session.end || session.start);
+    const isPast = session.status === 'TERMINE' || (Number.isFinite(endMs) && endMs <= nowMs);
 
     return (
       <button
         key={session.id}
         type="button"
-        className="timetable-card"
+        className={`timetable-card${isPast ? ' is-past' : ''}`}
         onClick={() => onSelect(session.id)}
         aria-label={`Séance ${subject} à ${timeDisplay}`}
       >
@@ -203,6 +206,7 @@ export default function ScheduleCalendar({
         <div className="timetable-card-tags">
           {group && <span className="timetable-pill-group">{group}</span>}
           {room && <span className="timetable-pill-room">{room}</span>}
+          {isPast && <span className="timetable-pill-past">Terminé</span>}
         </div>
         {teacher && <span className="timetable-card-teacher">{teacher}</span>}
         <span className="timetable-card-time">{timeDisplay}</span>

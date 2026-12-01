@@ -418,8 +418,10 @@ export default function ConnectedDomainWorkspace({ section, studentMatricule, on
                     </p>
                   )}
                 </div>
-                <SessionAccessAction past={isPast} status={String(selected.status || '')}
-                  meetingUrl={selectedMeetingUrl} hasRecording={Boolean(selected.recording_url)} onPlayback={() => void playSessionRecording(selected)} />
+                {isOnline && (
+                  <SessionAccessAction past={isPast} status={String(selected.status || '')}
+                    meetingUrl={selectedMeetingUrl} hasRecording={Boolean(selected.recording_url)} onPlayback={() => void playSessionRecording(selected)} />
+                )}
               </div>
               <dl className="session-detail-meta">
                 <div>

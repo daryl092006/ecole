@@ -6404,3 +6404,9 @@ form > .btn-group > button[type="submit"].btn-primary:last-child { margin-inline
 @media (max-width: 480px) {
   .session-detail-meta { grid-template-columns: 1fr; }
 }
+
+.timetable-card.is-past { opacity: 0.72; border-left-color: #94a3b8; background: #f8fafc; }
+.timetable-card.is-past:hover { opacity: 0.94; }
+.timetable-pill-past { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; background: #e2e8f0; color: #475569; }
+.schedule-secondary-list { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 10px; }
+.detail-drawer-body > .record-details-grid + .btn-group { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
