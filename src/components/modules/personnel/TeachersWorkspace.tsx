@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { ROLES } from '@/types/permissions';
 import { teacherPersonalEmailSchema, teacherAccessMessage } from '@/services/teacherIdentityService';
 import { useEffect, useState } from 'react';
 import { usePortal } from '@/hooks/usePortal';
@@ -104,6 +105,9 @@ export default function TeachersWorkspace() {
     >
       {directory.canManageProfiles && <button className="btn btn-primary" onClick={() => open({ kind: 'create_profile' })}>Créer un profil enseignant</button>}
       {directory.canManageAssignments && <button className={`btn ${directory.canManageProfiles ? 'btn-outline' : 'btn-primary'}`} onClick={() => open({ kind: 'create_assignment' })}>Nouvelle affectation</button>}
+      {activeRole === ROLES.IT && portal.globalAccess && portal.perms.permissions.includes('user.manage') && (
+        <Link className="btn btn-outline" href="/personnel/utilisateurs?role=ENS">Voir les connexions</Link>
+      )}
     </PageHeader>
     {success && <p className="card" role="status">{success}</p>}
     {!directory.selectedYearId && <p className="restricted-box">Choisissez une année scolaire précise pour consulter et gérer ses affectations.</p>}

@@ -165,3 +165,24 @@ test('Annuaire personnel : dates paginées, identités liées uniquement et acc�
   expect(await response.json()).toEqual({ A: '2026-11-30T18:45:00Z', B: null });
   expect(pages).toEqual([1, 2]);
 });
+
+for (const width of [390, 1440]) test(`Annuaire personnel : retrouver les enseignants à relancer depuis leur page à ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await authenticateFixture(page);
+  const campus = structuredClone(snapshot);
+  const teacherId = campus.tables.accounts[2].id;
+  campus.tables.roles.push({ id: 'teacher-role', code: 'ENS', active: true });
+  campus.tables.role_grants.push({ ...campus.tables.role_grants[1], id: 'teacher-grant', account_id: teacherId, role_id: 'teacher-role' });
+  await page.route('**/api/campus', route => route.fulfill({ json: campus }));
+  await page.route('**/api/teachers', route => route.fulfill({ json: {
+    teachers: [], staff: [], offerings: [], groups: [], components: [], assignments: [], selectedYearId: 'Y1',
+  } }));
+  await page.route('**/api/accounts/connections', route => route.fulfill({ json: { [teacherId]: null } }));
+  await page.goto('/personnel/enseignants');
+  await page.getByRole('link', { name: 'Voir les connexions' }).click();
+  await expect(page.getByRole('combobox', { name: 'Rôle', exact: true })).toHaveValue(ROLES.ENS);
+  await page.getByRole('combobox', { name: 'Connexion au portail' }).selectOption('never');
+  await expect(page.getByRole('row').filter({ hasText: 'sans-role@example.test' })).toContainText('Jamais connecté');
+  await expect(page.getByRole('row').filter({ hasText: 'it@example.test' })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

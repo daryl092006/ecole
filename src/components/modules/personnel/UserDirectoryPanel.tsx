@@ -3,7 +3,7 @@ import SecondaryDetails from '@/components/ui/SecondaryDetails';
 import DrawerActions from '@/components/ui/DrawerActions';
 import IconButton from '@/components/ui/IconButton';
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import ReviewedForm from '@/components/ui/ReviewedForm';
 import type { RoleName } from '@/types';
 import type { DemoUser } from '@/types/user';
@@ -25,7 +25,14 @@ export default function UserDirectoryPanel({ users, actor, category = 'staff' }:
   const portal = usePortal(); const router = useRouter();
   const [filters, setFilters] = useState({ search: '', role: '', status: '' });
   const [kind, setKind] = useState<'staff' | 'student' | 'unclassified'>(category);
-  useEffect(() => { setKind(new URL(window.location.href).searchParams.get('categorie') === 'unclassified' ? 'unclassified' : category); }, [category]);
+  const params = useSearchParams();
+  const requestedRole = category === 'staff' && params.get('role') === 'ENS' ? ROLES.ENS : '';
+  const unclassified = params.get('categorie') === 'unclassified';
+  useEffect(() => {
+    setKind(unclassified ? 'unclassified' : category);
+    setFilters({ search: '', status: '', role: requestedRole });
+    setConnectionFilter('');
+  }, [category, unclassified, requestedRole]);
   const [selected, setSelected] = useState<DemoUser | null>(null);
   const [action, setAction] = useState<'details' | 'role' | 'activate' | 'deactivate' | 'archive'>('details');
   const [target, setTarget] = useState<RoleName>(ROLES.STG);
