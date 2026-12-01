@@ -27,6 +27,15 @@ async function inspect(page: Page) {
       const bounds = el.getBoundingClientRect();
       if (bounds.left < -1 || bounds.right > innerWidth + 1) issues.push(`Hors écran : ${el.tagName}.${el.className} (${Math.round(bounds.left)}–${Math.round(bounds.right)})`);
     }
+    for (const header of document.querySelectorAll('.page-intro')) {
+      if (!visible(header) || getComputedStyle(header).flexDirection !== 'column') continue;
+      const copy = header.querySelector('.page-header-copy');
+      const lastLine = copy && [...copy.children].filter(visible).at(-1);
+      const actions = header.querySelector('.page-header-actions');
+      if (lastLine && actions && visible(actions) && actions.getBoundingClientRect().top - lastLine.getBoundingClientRect().bottom > 32) {
+        issues.push('En-tête de page : espace excessif entre le texte et les actions');
+      }
+    }
     if (innerWidth <= 768) {
       for (const copy of document.querySelectorAll('.data-panel-header > div:first-child')) {
         if (!visible(copy)) continue;
@@ -77,7 +86,7 @@ for (const width of [320, 390, 480, 768, 820, 1024, 1440, 2560]) {
   });
 }
 
-for (const width of [479, 481, 600, 767, 769, 1023, 1025, 1280, 1920]) {
+for (const width of [479, 481, 600, 767, 769, 956, 1023, 1025, 1280, 1920]) {
   test(`Transitions responsive et navigation à ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 600 });
     await installResponsiveAudit(page, 'staff');
