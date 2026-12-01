@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import type { RoleName } from '@/types/permissions';
 import { courseRecordingAvailability } from '@/services/remoteCampusService';
@@ -14,6 +14,7 @@ interface Props {
   meetingUrl?: string | null;
   hasRecording: boolean;
   onPlayback: () => void;
+  onRecordingAvailable?: () => void;
 }
 
 export function useSessionClock(endsAt?: string | null) {
@@ -36,8 +37,10 @@ export function useSessionClock(endsAt?: string | null) {
   return now;
 }
 
-export default function SessionAccessAction({ role, sessionId, meetingId, past, status, meetingUrl, hasRecording, onPlayback }: Props) {
+export default function SessionAccessAction({ role, sessionId, meetingId, past, status, meetingUrl, hasRecording, onPlayback, onRecordingAvailable }: Props) {
   const hintId = useId();
+  const onAvailableRef = useRef(onRecordingAvailable);
+  useEffect(() => { onAvailableRef.current = onRecordingAvailable; }, [onRecordingAvailable]);
   const [lookup, setLookup] = useState<{ key: string; state: 'available' | 'missing' | 'error' } | null>(null);
   const key = JSON.stringify([role, sessionId, meetingId]);
   const discover = past && !hasRecording && !!meetingId && !meetingId.startsWith('teams-') && !['ANNULE', 'REPORTE'].includes(status);
@@ -51,7 +54,10 @@ export default function SessionAccessAction({ role, sessionId, meetingId, past, 
         const { available } = await courseRecordingAvailability(role, sessionId, controller.signal);
         if (controller.signal.aborted) return;
         setLookup({ key, state: available ? 'available' : 'missing' });
-        if (available) return;
+        if (available) {
+          onAvailableRef.current?.();
+          return;
+        }
       } catch {
         if (controller.signal.aborted) return;
         setLookup({ key, state: 'error' });

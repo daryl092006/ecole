@@ -78,6 +78,7 @@ function ScheduleManager() {
   const [directory, setDirectory] = useState<ScheduleDirectory | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [success, setSuccess] = useState('');
   const [reload, setReload] = useState(0), [detail, setDetail] = useState<ManagedSession | null>(null);
+  const [discoveredRecordingIds, setDiscoveredRecordingIds] = useState<string[]>([]);
   const sessionNow = useSessionClock(detail?.endsAt);
   const [operation, setOperation] = useState<Operation | null>(null), [form, setForm] = useState(blank);
   const [saving, setSaving] = useState(false), [saveError, setSaveError] = useState('');
@@ -379,6 +380,11 @@ function ScheduleManager() {
           .then(result => setPlayback(current => current?.sessionId === target.id ? { ...current, url: result.url, inline: Boolean(result.inline) } : current))
           .catch(cause => setPlayback(current => current?.sessionId === target.id ? { ...current, error: cause instanceof Error ? cause.message : 'Lecture impossible.' } : current));
       };
+      const hasRecording = Boolean(detail.recordingUrl) || discoveredRecordingIds.includes(detail.id);
+      const markRecordingAvailable = () => {
+        const id = detail.id;
+        setDiscoveredRecordingIds(prev => prev.includes(id) ? prev : [...prev, id]);
+      };
       return (
         <WorkPage title={componentName(detail.assignmentId)} onClose={() => setDetail(null)}>
           <div className="session-detail-sheet">
@@ -399,7 +405,7 @@ function ScheduleManager() {
               </div>
               {(detail.mode === 'EN_LIGNE' || detail.meetingUrl || detail.recordingUrl || detail.meetingId) && (
                 <SessionAccessAction role={activeRole} sessionId={detail.id} meetingId={detail.meetingId} past={isPast} status={detail.status} meetingUrl={detail.meetingUrl}
-                  hasRecording={Boolean(detail.recordingUrl)} onPlayback={openRecording} />
+                  hasRecording={hasRecording} onPlayback={openRecording} onRecordingAvailable={markRecordingAvailable} />
               )}
             </div>
 
@@ -434,7 +440,7 @@ function ScheduleManager() {
                 )}
                 {detail.mode === 'EN_LIGNE' && (
                   <button className="btn btn-outline" onClick={() => open('sync_recording', detail)}>
-                    {detail.recordingUrl ? 'Modifier l’enregistrement' : 'Ajouter l’enregistrement'}
+                    {hasRecording ? 'Modifier l’enregistrement' : 'Ajouter l’enregistrement'}
                   </button>
                 )}
                 {!isPast && !detail.shared && <button className="btn btn-outline" onClick={() => open('update_session', detail)}>Modifier</button>}
