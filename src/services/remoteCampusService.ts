@@ -204,6 +204,10 @@ export async function manageSchedule(role: RoleName, command: import('@/types/sc
   return readResponse(await fetch('/api/schedule', { method: 'POST', headers: { ...await headers(role), 'Content-Type': 'application/json' }, body: JSON.stringify(command) }));
 }
 
+export async function courseRecordingAvailability(role: RoleName, sessionId: string, signal: AbortSignal): Promise<{ available: boolean }> {
+  return readResponse(await fetch(`/api/course-resources?playbackSessionId=${encodeURIComponent(sessionId)}&availability=1`, { headers: await headers(role), cache: 'no-store', signal }));
+}
+
 export async function loadCourseRecordingPlayback(
   role: RoleName,
   params: { sessionId?: string | null; resourceId?: string | null }

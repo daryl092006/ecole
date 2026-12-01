@@ -36,6 +36,7 @@ test('Cours étudiants : liens et replay de leur groupe uniquement, aucun lien T
 
 for (const role of [ROLES.STUD, ROLES.DEL]) for (const width of [390, 1440]) test(`${role} : accès au cours et replay publié à ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 950 });
+  await page.clock.setFixedTime(new Date('2026-11-16T17:30:00Z'));
   await authenticateFixture(page);
   await page.route('**/api/session', route => route.fulfill({ json: { capabilities: fixtureCapabilities, accountId: 'student-account', name: 'Master 2 TEST', email: 'student@example.test', role, availableRoles: [role], studentId: uuid(600), teacherId: null, matricule: 'TEST-M2', mustChangePassword: false } }));
   await page.route('**/api/campus', route => route.fulfill({ json: snapshot }));
@@ -109,29 +110,38 @@ test('Lecture d’un replay : séance du groupe uniquement, année et annulation
   }
 });
 
-for (const width of [390, 1440]) for (const state of ['published', 'missing', 'legacy'] as const) {
+for (const width of [390, 1440]) for (const state of ['published', 'automatic', 'missing', 'legacy'] as const) {
   test(`Fiche de séance étudiante : liens ${state} à ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 950 });
     await page.clock.install({ time: new Date('2026-10-19T09:59:00Z') });
     const { snapshot: campus } = await installResponsiveAudit(page, 'student');
     const session = campus.tables.sessions[0];
     session.starts_at = '2026-10-19T09:59:45Z';
-    session.mode = 'COURS';
+    session.mode = state === 'published' ? 'COURS' : 'EN_LIGNE';
     session.meeting_url = state === 'missing' ? null : joinUrl;
-    session.meeting_id = state === 'legacy' ? 'teams-old-session' : null;
+    session.meeting_id = state === 'automatic' ? 'confirmed-meeting' : state === 'legacy' ? 'teams-old-session' : null;
     session.recording_url = state === 'published' ? replayUrl : null;
-    await page.route('**/api/course-resources?playbackSessionId=*', route => route.fulfill({ json: { url: replayUrl, inline: false } }));
+    let lookups = 0;
+    await page.route('**/api/course-resources?playbackSessionId=*', route => {
+      const checking = new URL(route.request().url()).searchParams.has('availability');
+      if (checking) lookups++;
+      return route.fulfill({ json: checking ? { available: state === 'automatic' && lookups > 1 } : { url: replayUrl, inline: false } });
+    });
     await page.goto('/academique/emploi-du-temps');
     await page.getByRole('button', { name: /^Séance / }).first().click();
     const dialog = page.getByRole('dialog').last();
     const join = dialog.getByRole('link', { name: 'Rejoindre', exact: true });
     const replay = dialog.getByRole('button', { name: 'Voir l’enregistrement', exact: true });
-    if (state === 'published') await expect(join).toHaveAttribute('href', joinUrl);
+    if (state === 'published' || state === 'automatic') await expect(join).toHaveAttribute('href', joinUrl);
     else await expect(dialog.getByRole('button', { name: 'Rejoindre', exact: true })).toBeDisabled();
     await expect(replay).toHaveCount(0);
     await page.clock.fastForward('01:00');
     await expect(join).toHaveCount(0);
-    if (state === 'published') {
+    if (state === 'automatic') {
+      await expect(dialog.getByText(/Enregistrement Teams pas encore disponible/)).toBeVisible();
+      await page.clock.fastForward('02:01');
+    }
+    if (state === 'published' || state === 'automatic') {
       await replay.click();
       await expect(page.getByRole('link', { name: 'Ouvrir l’enregistrement' })).toHaveAttribute('href', replayUrl);
     } else {

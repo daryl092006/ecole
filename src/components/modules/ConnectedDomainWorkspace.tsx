@@ -418,8 +418,8 @@ export default function ConnectedDomainWorkspace({ section, studentMatricule, on
                     </p>
                   )}
                 </div>
-                {isOnline && (
-                  <SessionAccessAction past={isPast} status={String(selected.status || '')}
+                {(isOnline || Boolean(selected.meeting_id)) && (
+                  <SessionAccessAction role={portal.activeRole} sessionId={String(selected.id)} meetingId={selected.meeting_id ? String(selected.meeting_id) : null} past={isPast} status={String(selected.status || '')}
                     meetingUrl={selectedMeetingUrl} hasRecording={Boolean(selected.recording_url)} onPlayback={() => void playSessionRecording(selected)} />
                 )}
               </div>

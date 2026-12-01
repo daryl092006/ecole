@@ -62,6 +62,30 @@ export async function verifyMicrosoftTeamsIntegration() {
       } else await assert.rejects(createTeamsOnlineMeeting(params), TeamsIntegrationError);
       assert.equal(requests.filter(request => request.url.includes('/calendar/events')).length, 0);
     }
+    const meetingId = Buffer.from(`1*${organizerId}*0**thread-a`).toString('base64');
+    const matching = {
+      webUrl: 'https://escen.sharepoint.com/recording.mp4', createdDateTime: params.startDateTime, file: { mimeType: 'video/mp4' },
+      source: { meetingOrganizerId: organizerId, meetingOrganizerTenantId: process.env.AZURE_TENANT_ID, threadId: 'thread-a' },
+    };
+    const pageTwo = 'https://graph.microsoft.com/v1.0/next-recording-page';
+    globalThis.fetch = async input => {
+      const url = String(input);
+      if (url.startsWith('https://login.microsoftonline.com/')) return Response.json({ access_token: 'local-test-token' });
+      if (url.endsWith('?$select=id')) return Response.json({ id: organizerId });
+      if (url.endsWith('/recordings')) return Response.json({ value: [{ recordingContentUrl: 'protected' }] });
+      if (url === pageTwo) return Response.json({ value: [matching] });
+      if (url.includes('/drive/')) return Response.json({
+        value: [
+          { ...matching, webUrl: 'wrong-session', createdDateTime: '2026-11-16T07:00:00Z' },
+          { ...matching, webUrl: 'wrong-meeting', source: { ...matching.source, threadId: 'another-thread' } },
+        ], '@odata.nextLink': pageTwo,
+      });
+      throw new Error('Unexpected Microsoft endpoint');
+    };
+    const discovered = await syncTeamsMeetingRecording({
+      sessionId: params.sessionId, meetingId, sessionStartDateTime: params.startDateTime, sessionEndDateTime: params.endDateTime, exactMeetingOnly: true,
+    });
+    assert.equal(discovered.recordingUrl, matching.webUrl);
     assert.equal(confirmedMeetingUrl('https://teams.microsoft.com/fabricated', 'teams-old-session'), null);
     assert.equal(confirmedMeetingUrl(meetingUrl, null), meetingUrl);
     console.log('Teams : organisateur réel, réunions confirmées et idempotentes, liens de repli masqués et enregistrements non confondus.');

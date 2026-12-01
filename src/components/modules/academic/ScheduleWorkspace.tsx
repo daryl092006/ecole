@@ -400,8 +400,8 @@ function ScheduleManager() {
                   </strong> · heure de Lomé
                 </p>
               </div>
-              {detail.mode === 'EN_LIGNE' && (
-                <SessionAccessAction past={isPast} status={detail.status} meetingUrl={detail.meetingUrl}
+              {(detail.mode === 'EN_LIGNE' || detail.meetingUrl || detail.recordingUrl || detail.meetingId) && (
+                <SessionAccessAction role={activeRole} sessionId={detail.id} meetingId={detail.meetingId} past={isPast} status={detail.status} meetingUrl={detail.meetingUrl}
                   hasRecording={Boolean(detail.recordingUrl)} onPlayback={openRecording} />
               )}
             </div>

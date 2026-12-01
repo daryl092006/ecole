@@ -347,11 +347,26 @@ export async function GET(request: Request) {
     const playbackSessionId = new URL(request.url).searchParams.get('playbackSessionId');
     if (playbackSessionId) {
       const id = z.string().uuid().parse(playbackSessionId);
-      const session = (data.scoped.tables.sessions || []).find(row => row.id === id && row.status !== 'ANNULE');
-      if (!session?.recording_url) throw new RequestError(404, 'Enregistrement introuvable dans votre périmètre.');
+      const session = (data.scoped.tables.sessions || []).find(row => row.id === id && !['ANNULE', 'REPORTE'].includes(String(row.status)));
+      if (!session) throw new RequestError(404, 'Séance introuvable dans votre périmètre.');
+      const meetingId = session.meeting_id ? String(session.meeting_id) : null;
+      let recordingUrl = session.recording_url ? String(session.recording_url) : null;
+      if (!recordingUrl && meetingId && !meetingId.startsWith('teams-') && Date.parse(String(session.ends_at)) <= Date.now()) {
+        try {
+          const result = await syncTeamsMeetingRecording({
+            sessionId: id, meetingId, meetingUrl: session.meeting_url ? String(session.meeting_url) : null,
+            sessionStartDateTime: String(session.starts_at), sessionEndDateTime: String(session.ends_at), exactMeetingOnly: true,
+          });
+          recordingUrl = result.recordingUrl;
+        } catch { throw new RequestError(503, 'La recherche de l’enregistrement auprès de Microsoft est temporairement indisponible.'); }
+      }
+      if (new URL(request.url).searchParams.get('availability') === '1') {
+        return Response.json({ available: Boolean(recordingUrl) }, { headers: { 'Cache-Control': 'private, no-store' } });
+      }
+      if (!recordingUrl) throw new RequestError(404, 'Aucun enregistrement disponible pour cette séance.');
       try {
-        const url = await courseRecordingPlaybackUrl(String(session.recording_url), session.meeting_id ? String(session.meeting_id) : null);
-        return Response.json({ url, inline: url !== String(session.recording_url) }, { headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' } });
+        const url = await courseRecordingPlaybackUrl(recordingUrl, meetingId);
+        return Response.json({ url, inline: url !== recordingUrl }, { headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' } });
       } catch { throw new RequestError(503, 'La vidéo est temporairement indisponible auprès de Microsoft. Réessayez.'); }
     }
     const downloadId = new URL(request.url).searchParams.get('downloadId');
