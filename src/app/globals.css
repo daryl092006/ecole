@@ -6248,7 +6248,8 @@ textarea.input { height: auto !important; min-height: 112px !important; line-hei
 .dossier-enrolled-callout { margin-top: 1rem; background: #ecfdf5; border: 1px solid #10b981; color: #065f46; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 8px; }
 .dossier-enrolled-callout p { margin: 0; font-size: .85rem; }
 @media (max-width: 1024px) {
-  .page-intro > div:first-child, .page-intro > .page-header-copy:first-child { flex: none; }
+  .page-intro > div:first-child, .page-intro > .page-header-copy:first-child,
+  .articles-workspace .page-intro > div:first-child { flex: none; }
   .page-intro > .btn-group, .module-header > .btn-group { justify-content: flex-start; }
   .workspace-summary-card { padding: 18px; gap: 12px; }
 }
