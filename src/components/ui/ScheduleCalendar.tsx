@@ -192,6 +192,7 @@ export default function ScheduleCalendar({
     const group = session.group || (session.title.includes(' · ') ? session.title.split(' · ')[1] : '');
     const teacher = session.teacher || (session.subtitle.includes(' · ') ? session.subtitle.split(' · ')[0] : session.subtitle);
     const room = session.room || (session.subtitle.includes(' · ') ? session.subtitle.split(' · ')[1] : '');
+    const compactRoom = room === 'En ligne (Microsoft Teams)' ? 'En ligne · Teams' : room;
     const timeDisplay = `${session.start.slice(11, 16)}${session.end ? ` – ${session.end.slice(11, 16)}` : ''}`;
     const endMs = Date.parse(session.end || session.start);
     const isPast = session.status === 'TERMINE' || (Number.isFinite(endMs) && endMs <= nowMs);
@@ -207,7 +208,7 @@ export default function ScheduleCalendar({
         <span className="timetable-card-subject">{subject}</span>
         <div className="timetable-card-tags">
           {group && <span className="timetable-pill-group">{group}</span>}
-          {room && <span className="timetable-pill-room">{room}</span>}
+          {compactRoom && <span className="timetable-pill-room">{compactRoom}</span>}
           {isPast && <span className="timetable-pill-past">Terminé</span>}
         </div>
         {teacher && <span className="timetable-card-teacher">{teacher}</span>}
