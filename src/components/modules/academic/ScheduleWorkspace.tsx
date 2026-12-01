@@ -307,19 +307,21 @@ function ScheduleManager() {
 
   return <div className="domain-workspace workspace-stack">
     <PageHeader
+      groupSecondaryActions
       eyebrow="PLANNING & LOGISTIQUE ACADÉMIQUE"
       title="Séances et emploi du temps"
       description="Horaires en heure de Lomé (UTC). Programmation à l’heure précise, par séance ou sur plusieurs dates."
     >
-      {directory.canCreate && <><button className="btn btn-primary" onClick={() => open('create_session')}>Programmer un cours</button><button className="btn btn-outline" onClick={() => open('create_shared_course')}>Programmer un cours commun</button></>}
+      {directory.canCreate && <button className="btn btn-primary" onClick={() => open('create_session')}>Programmer un cours</button>}
+      {directory.canCreate && <button className="btn btn-outline" onClick={() => open('create_shared_course')}>Programmer un cours commun</button>}
       {directory.canUpdate && (directory.canBlockAllSites || directory.sites.length > 0) && <button className="btn btn-outline" onClick={() => open('block_period')}>Bloquer une période</button>}
       <Link className="btn btn-outline" href="/academique/referentiel?collection=groups">Créer / gérer une classe</Link>
     </PageHeader>
     {params.get('epreuve') && <Link className="btn btn-outline mb-2" href={`/academique/examens?${new URLSearchParams({ epreuve: params.get('epreuve')!, ...(params.get('nature') === 'resit' ? { session: 'rattrapage' } : params.get('nature') === 'control' ? { session: 'controle' } : {}) })}`}>Revenir à la préparation de l’épreuve</Link>}
     {success && <p className="card" role="status">{success}</p>}
     {!directory.selectedYearId && <p className="restricted-box">Choisissez une année scolaire précise pour gérer le planning.</p>}
-    <section className="card"><ScheduleGroupFilter groups={groups} value={groupId} onChange={id => setGroupSelection({ yearId, groupId: id })} count={active.length} /></section>
     <ScheduleCalendar
+      filter={<ScheduleGroupFilter groups={groups} value={groupId} onChange={id => setGroupSelection({ yearId, groupId: id })} count={active.length} />}
       period={portal.academicYearContext?.years.find(year => year.id === directory.selectedYearId)}
       sessions={active.map(session => ({
         id: session.id,
@@ -337,23 +339,55 @@ function ScheduleManager() {
     />
     {sessions.some(session => ['ANNULE', 'REPORTE'].includes(session.status)) && <section className="card"><h2>Séances annulées ou reportées</h2>{sessions.filter(session => ['ANNULE', 'REPORTE'].includes(session.status)).map(session => <p key={session.id}><button className="btn btn-outline" onClick={() => setDetail(session)}>{displayTime(session.startsAt)} · {sessionGroupNames(session)} · {session.status}</button></p>)}</section>}
     <section className="card"><h2>Périodes bloquées ({directory.blockedPeriods.length})</h2>{directory.blockedPeriods.map(period => <p key={period.id}><strong>{period.name}</strong> · {displayTime(period.startsAt)} → {displayTime(period.endsAt)} · {period.reason || 'Motif historique non renseigné'}</p>)}{!directory.blockedPeriods.length && <p>Aucune période bloquée.</p>}</section>
-    {detail && <WorkPage title="Détail de la séance" onClose={() => setDetail(null)}><dl className="record-details-grid">
-      <div><dt>Matière (Code REESAO)</dt><dd><strong>{componentName(detail.assignmentId)}</strong></dd></div>
-      <div><dt>Affectation</dt><dd>{detail.participants.map(participant => assignmentName(participant.assignmentId)).join(' ; ')}</dd></div><div><dt>Horaires (Lomé)</dt><dd>{displayTime(detail.startsAt)} → {displayTime(detail.endsAt)}</dd></div>
-      <div><dt>Enseignant effectif</dt><dd>{teacherName(detail.replacementTeacherId || detail.teacherId)}</dd></div><div><dt>Salle / Modalité</dt><dd>{roomName(detail.actualRoomId || detail.roomId, detail.mode)}</dd></div>
-      {detail.mode === 'EN_LIGNE' && (
-        <>
-          <div><dt>Lien du cours en ligne</dt><dd>{detail.meetingUrl ? <a href={detail.meetingUrl} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-primary">Rejoindre le cours Teams</a> : 'Non généré'}</dd></div>
-          <div><dt>Enregistrement (Replay)</dt><dd>{detail.recordingUrl ? <button type="button" onClick={() => {
-            const target = detail;
-            setPlayback({ sessionId: target.id, title: `Enregistrement · ${componentName(target.assignmentId)}`, url: null, inline: false, error: '' });
-            void loadCourseRecordingPlayback(activeRole, { sessionId: target.id })
-              .then(result => setPlayback(current => current?.sessionId === target.id ? { ...current, url: result.url, inline: Boolean(result.inline) } : current))
-              .catch(cause => setPlayback(current => current?.sessionId === target.id ? { ...current, error: cause instanceof Error ? cause.message : 'Lecture impossible.' } : current));
-          }} className="btn btn-sm btn-outline">Accéder à l’enregistrement</button> : 'En attente d’enregistrement'}</dd></div>
-        </>
-      )}
-      <div><dt>Statut</dt><dd>{detail.status}</dd></div><div><dt>Motif</dt><dd>{detail.reason || 'Non renseigné'}</dd></div></dl>
+    {detail && <WorkPage title={componentName(detail.assignmentId)} onClose={() => setDetail(null)}>
+      <div className="workspace-stack">
+        <div className="card">
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', marginBottom: '0.75rem' }}>
+            <span className={`pill ${detail.status === 'TERMINE' ? 'pill-success' : detail.status === 'EN_COURS' ? 'pill-info' : ['ANNULE', 'REPORTE'].includes(detail.status) ? 'pill-warning' : 'pill-default'}`}>
+              {({ PLANIFIE: 'Planifié', EN_COURS: 'En cours', TERMINE: 'Terminé', ANNULE: 'Annulé', REPORTE: 'Reporté' } as Record<string, string>)[detail.status] || detail.status}
+            </span>
+            <span className="pill pill-info">{roomName(detail.actualRoomId || detail.roomId, detail.mode)}</span>
+            {detail.shared && <span className="pill pill-default">Cours commun</span>}
+          </div>
+          <p style={{ margin: '0 0 0.25rem', fontSize: '1rem', fontWeight: 600, textTransform: 'capitalize' }}>
+            {new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lome' }).format(new Date(detail.startsAt))}
+          </p>
+          <p className="cell-sub" style={{ margin: 0, fontSize: '0.92rem' }}>
+            Horaire : <strong>
+              {new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lome' }).format(new Date(detail.startsAt))} – {new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lome' }).format(new Date(detail.endsAt))}
+            </strong> (heure de Lomé)
+          </p>
+          {detail.mode === 'EN_LIGNE' && (
+            <div className="btn-group" style={{ marginTop: '1rem' }}>
+              {detail.meetingUrl ? (
+                <a href={detail.meetingUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary">
+                  Rejoindre le cours Teams
+                </a>
+              ) : (
+                <span className="cell-sub">Lien Teams non encore généré</span>
+              )}
+              {detail.recordingUrl && (
+                <button type="button" onClick={() => {
+                  const target = detail;
+                  setPlayback({ sessionId: target.id, title: `Enregistrement · ${componentName(target.assignmentId)}`, url: null, inline: false, error: '' });
+                  void loadCourseRecordingPlayback(activeRole, { sessionId: target.id })
+                    .then(result => setPlayback(current => current?.sessionId === target.id ? { ...current, url: result.url, inline: Boolean(result.inline) } : current))
+                    .catch(cause => setPlayback(current => current?.sessionId === target.id ? { ...current, error: cause instanceof Error ? cause.message : 'Lecture impossible.' } : current));
+                }} className="btn btn-outline">
+                  Accéder à l’enregistrement
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <dl className="record-details-grid">
+          <div><dt>Matière (Code REESAO)</dt><dd><strong>{componentName(detail.assignmentId)}</strong></dd></div>
+          <div><dt>Enseignant effectif</dt><dd><strong>{teacherName(detail.replacementTeacherId || detail.teacherId)}</strong></dd></div>
+          <div><dt>Classe(s) / Groupe(s)</dt><dd>{sessionGroupNames(detail)}</dd></div>
+          <div><dt>Salle / Modalité</dt><dd>{roomName(detail.actualRoomId || detail.roomId, detail.mode)}</dd></div>
+          {detail.reason && <div><dt>Motif / Note</dt><dd>{detail.reason}</dd></div>}
+        </dl>
+      </div>
       {detail.exam && <section className="card"><h2>{detail.exam.name}</h2><p>Accès (Lomé) : {displayTime(detail.exam.opensAt)} → {displayTime(detail.exam.closesAt)}</p>{(detail.exam.hasCopies || detail.exam.hasResults) && <p className="restricted-box">Cette épreuve possède une copie ou un résultat : ses horaires ne peuvent plus être déplacés.</p>}</section>}
       {detail.hasAttendance && <p className="restricted-box">Séance déjà émargée : ses horaires, son affectation et son annulation sont protégés.</p>}
       {directory.canUpdate && detail.canUpdate && !['ANNULE', 'REPORTE'].includes(detail.status) && <div className="btn-group">

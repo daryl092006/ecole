@@ -330,7 +330,7 @@ export default function ConnectedDomainWorkspace({ section, studentMatricule, on
     {section === 'acad_jury' && <p className="cell-sub">{definition.availability}</p>}
     {source === 'archives' && hasArchives && !studentMatricule ? section.startsWith('fin_') ? <ArchiveFinanceWorkspace section={section} /> : ['comm_news', 'comm_announcements', 'espace_announcements'].includes(section) ? <ArchiveCommunications section={section} /> : contextual && !student?.historical ? <section className="card"><p>Aucune donnée reliée à ce dossier pour cette rubrique.</p></section> : <HistoricalWorkspace key={`${section}:${dossier}`} section={section} studentId={contextual ? student?.historical?.sourceId : undefined} batchId={contextual ? student?.historical?.batchId : undefined} embedded /> : <>
       {studentMatricule && collections.length > 1 ? <label className="workspace-picker">Consulter<select className="select-input" value={collection} onChange={event => { setCollection(event.target.value); setStart(''); setEnd(''); setQuery(''); setOffset(0); setExported(false); }}>{collections.map(item => <option key={item.table} value={item.table}>{item.title}</option>)}</select></label> : collections.length > 1 && <nav className="record-sections" aria-label="Données disponibles">{collections.map(item => <button key={item.table} aria-pressed={collection === item.table} className={collection === item.table ? 'selected' : ''} onClick={() => { setCollection(item.table); setStart(''); setEnd(''); setQuery(''); setOffset(0); setExported(false); }}>{item.title} {!contextual && ` (${snapshot.tables[item.table]?.length ?? 0})`}</button>)}{section === 'fin_reports' && !studentMatricule && <button type="button" aria-pressed={collection === '__situation__'} className={collection === '__situation__' ? 'selected' : ''} onClick={() => { setCollection('__situation__'); setStart(''); setEnd(''); setQuery(''); setOffset(0); setExported(false); }}>Situation & retards par étudiant ({portal.students.length})</button>}</nav>}
-      {collection === '__situation__' && section === 'fin_reports' ? <FinancialSituationPanel students={portal.students} role={portal.activeRole} canViewStudents={portal.perms.permissions.includes('student.view')} /> : config && collection === 'sessions' && section === 'acad_schedule' ? <><section className="card"><ScheduleGroupFilter groups={scheduleGroups} value={scheduleGroupId} onChange={groupId => setScheduleGroupSelection({ yearId: scheduleYearId, groupId })} count={rows.length} /></section><ScheduleCalendar period={portal.academicYearContext?.years.find(year => year.id === portal.academicYearContext?.selectedYearId)} sessions={rows.map(row => {
+      {collection === '__situation__' && section === 'fin_reports' ? <FinancialSituationPanel students={portal.students} role={portal.activeRole} canViewStudents={portal.perms.permissions.includes('student.view')} /> : config && collection === 'sessions' && section === 'acad_schedule' ? <><ScheduleCalendar filter={<ScheduleGroupFilter groups={scheduleGroups} value={scheduleGroupId} onChange={groupId => setScheduleGroupSelection({ yearId: scheduleYearId, groupId })} count={rows.length} />} period={portal.academicYearContext?.years.find(year => year.id === portal.academicYearContext?.selectedYearId)} sessions={rows.map(row => {
         const assignment = snapshot.tables.teaching_assignments?.find(a => a.id === row.assignment_id);
         const component = assignment && snapshot.tables.curriculum_components?.find(c => c.id === assignment.component_id);
         const subject = component && snapshot.tables.subjects?.find(s => s.id === component.subject_id);
@@ -369,7 +369,88 @@ export default function ConnectedDomainWorkspace({ section, studentMatricule, on
         })}{!page.length && <tr><td colSpan={config.columns.length + (collection === 'installments' ? 2 : 1)}>{query ? 'Aucun résultat pour cette recherche.' : 'Aucune donnée pour l’année consultée.'}</td></tr>}</tbody></ResponsiveTable></div>
         {rows.length > 10 && <div className="browser-pagination"><span>{offset + 1}–{Math.min(offset + 10, rows.length)} sur {rows.length}</span><div className="btn-group"><IconButton className="btn btn-outline" disabled={!offset} onClick={() => setOffset(value => Math.max(0, value - 10))} label="Précédent" /><IconButton className="btn btn-outline" disabled={offset + 10 >= rows.length} onClick={() => setOffset(value => value + 10)} label="Suivant" /></div></div>}
       </section> : <section className="card"><p>{definition.availability}</p></section>}
-      {selected && <WorkPage title={connectedRecordName(collection, selected, snapshot)} onClose={() => setSelected(null)}>{collection === 'generated_documents' && selected.kind === 'RELEVE' && <TranscriptPrintAction key={selected.id} document={selected} />}{(() => {
+      {selected && collection === 'sessions' ? (() => {
+        const assignment = snapshot.tables.teaching_assignments?.find(a => a.id === selected.assignment_id);
+        const component = assignment && snapshot.tables.curriculum_components?.find(c => c.id === assignment.component_id);
+        const subject = component && snapshot.tables.subjects?.find(s => s.id === component.subject_id);
+        const delivery = snapshot.tables.exam_deliveries?.find(item => item.session_id === selected.id);
+        const evaluation = delivery && snapshot.tables.evaluations?.find(item => item.id === delivery.evaluation_id);
+        const subjectTitle = subject?.name ? `${String(subject.name)}${evaluation?.name ? ` · ${String(evaluation.name)}` : ''}` : connectedRecordName('sessions', selected, snapshot);
+        const subjectCode = component?.code || subject?.code ? String(component?.code || subject?.code) : '';
+        const teacherLabel = connectedRecordValue('sessions', 'teacher_id', selected.replacement_teacher_id || selected.teacher_id, snapshot);
+        const groupList = [...new Set(sessionParticipants(snapshot, selected).map(participant => connectedRecordValue('sessions', 'group_id', participant.group_id, snapshot)))].filter(Boolean);
+        const isOnline = selected.mode === 'EN_LIGNE' || Boolean(selectedMeetingUrl) || Boolean(selected.recording_url);
+        const roomLabel = isOnline && !(selected.actual_room_id || selected.room_id)
+          ? 'En ligne (Microsoft Teams)'
+          : connectedRecordValue('sessions', 'room_id', selected.actual_room_id || selected.room_id, snapshot);
+        const startDate = selected.starts_at ? new Date(String(selected.starts_at)) : null;
+        const endDate = selected.ends_at ? new Date(String(selected.ends_at)) : null;
+        const dayText = startDate && !Number.isNaN(startDate.getTime())
+          ? new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Lome' }).format(startDate)
+          : 'Date non précisée';
+        const timeRange = startDate && endDate && !Number.isNaN(startDate.getTime()) && !Number.isNaN(endDate.getTime())
+          ? `${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lome' }).format(startDate)} – ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lome' }).format(endDate)}`
+          : '';
+        const statusText = connectedRecordValue('sessions', 'status', selected.status, snapshot);
+        const statusPill = selected.status === 'TERMINE' ? 'pill-success' : selected.status === 'EN_COURS' ? 'pill-info' : ['ANNULE', 'REPORTE'].includes(String(selected.status)) ? 'pill-warning' : 'pill-default';
+        return (
+          <WorkPage title={subjectTitle} onClose={() => setSelected(null)}>
+            <div className="workspace-stack">
+              <div className="card">
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', marginBottom: '0.75rem' }}>
+                  <span className={`pill ${statusPill}`}>{statusText}</span>
+                  <span className="pill pill-info">{roomLabel}</span>
+                  {subjectCode && <span className="pill pill-default">{subjectCode}</span>}
+                </div>
+                <p style={{ margin: '0 0 0.25rem', fontSize: '1rem', fontWeight: 600, textTransform: 'capitalize' }}>
+                  {dayText}
+                </p>
+                {timeRange && (
+                  <p className="cell-sub" style={{ margin: 0, fontSize: '0.92rem' }}>
+                    Horaire : <strong>{timeRange}</strong> (heure de Lomé)
+                  </p>
+                )}
+                {isOnline && (
+                  <div className="btn-group" style={{ marginTop: '1rem' }}>
+                    {selectedMeetingUrl ? (
+                      <a href={selectedMeetingUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary">
+                        Rejoindre le cours Teams
+                      </a>
+                    ) : (
+                      <span className="cell-sub">Lien Microsoft Teams non encore généré</span>
+                    )}
+                    {Boolean(selected.recording_url) && (
+                      <a
+                        href={String(selected.recording_url)}
+                        onClick={event => { event.preventDefault(); void playSessionRecording(selected); }}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-outline"
+                      >
+                        Accéder à l’enregistrement
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+              <dl className="record-details-grid">
+                <div>
+                  <dt>Enseignant</dt>
+                  <dd><strong>{teacherLabel}</strong></dd>
+                </div>
+                <div>
+                  <dt>Classe(s) / Groupe(s)</dt>
+                  <dd>{groupList.join(' + ') || 'Non renseigné'}</dd>
+                </div>
+                <div>
+                  <dt>Salle / Modalité</dt>
+                  <dd>{roomLabel}</dd>
+                </div>
+              </dl>
+            </div>
+          </WorkPage>
+        );
+      })() : selected && <WorkPage title={connectedRecordName(collection, selected, snapshot)} onClose={() => setSelected(null)}>{collection === 'generated_documents' && selected.kind === 'RELEVE' && <TranscriptPrintAction key={selected.id} document={selected} />}{(() => {
         const isReceipt = collection === 'receipts';
         const isPayment = collection === 'payments';
         if (!isReceipt && !isPayment) return null;
@@ -380,7 +461,7 @@ export default function ConnectedDomainWorkspace({ section, studentMatricule, on
         const mat = studentObj?.matricule || studentMatricule || dossier || portal.session?.matricule;
         if (receiptObj && mat) return <ReceiptPrintAction key={receiptObj.id} matricule={String(mat)} receiptId={String(receiptObj.id)} />;
         return null;
-      })()}<dl className="record-details-grid">{Object.entries(selected).filter(([key]) => [...(config?.columns || []), 'reference', 'reason', 'comment', 'description', 'content'].includes(key)).map(([key, value]) => <div key={key}><dt>{connectedFieldLabel(key)}</dt><dd>{collection === 'sessions' && key === 'group_id' ? [...new Set(sessionParticipants(snapshot, selected).map(participant => connectedRecordValue('sessions', 'group_id', participant.group_id, snapshot)))].join(' + ') : collection === 'sessions' && key === 'room_id' && selected.mode === 'EN_LIGNE' && !value ? 'En ligne (Microsoft Teams)' : connectedRecordValue(collection, key, value, snapshot)}</dd></div>)}{collection === 'sessions' && (selected.mode === 'EN_LIGNE' || Boolean(selected.meeting_url) || Boolean(selected.recording_url)) && (<><div><dt>Lien du cours en ligne</dt><dd>{selectedMeetingUrl ? <a href={selectedMeetingUrl} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-primary">Rejoindre le cours Teams</a> : 'Lien non encore généré'}</dd></div>{Boolean(selected.recording_url) && <div><dt>Enregistrement (Replay)</dt><dd><a href={String(selected.recording_url)} onClick={event => { event.preventDefault(); void playSessionRecording(selected); }} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-outline">Accéder à l’enregistrement</a></dd></div>}</>)}</dl>{!studentMatricule && portal.perms.permissions.includes('student.view') && (() => { const paymentRow = selected.payment_id ? snapshot.tables.payments?.find(p => p.id === selected.payment_id) : undefined; const versionRow = selected.version_id ? snapshot.tables.contract_versions?.find(v => v.id === selected.version_id) : undefined; const contractRow = (selected.contract_id || versionRow?.contract_id) ? snapshot.tables.financial_contracts?.find(c => c.id === (selected.contract_id || versionRow?.contract_id)) : undefined; const enrId = selected.enrollment_id || paymentRow?.enrollment_id || contractRow?.enrollment_id || (collection === 'enrollments' ? selected.id : undefined); const studId = selected.student_id || (enrId ? snapshot.tables.enrollments?.find(e => e.id === enrId)?.student_id : undefined); const mat = studId ? snapshot.tables.students?.find(s => s.id === studId)?.matricule : undefined; return mat ? <div className="btn-group">{canOpenFinancialDossier && <button type="button" className="btn btn-primary" onClick={() => { setSelected(null); setPaymentDossier(String(mat)); }}>{section === 'fin_contracts' ? 'Gérer le contrat' : 'Gérer les versements'}</button>}<Link className="btn btn-outline" href={`/etudiants/${encodeURIComponent(String(mat))}`}>Ouvrir le dossier étudiant ({String(mat)})</Link></div> : null; })()}</WorkPage>}
+      })()}<dl className="record-details-grid">{Object.entries(selected).filter(([key]) => [...(config?.columns || []), 'reference', 'reason', 'comment', 'description', 'content'].includes(key)).map(([key, value]) => <div key={key}><dt>{connectedFieldLabel(key)}</dt><dd>{connectedRecordValue(collection, key, value, snapshot)}</dd></div>)}</dl>{!studentMatricule && portal.perms.permissions.includes('student.view') && (() => { const paymentRow = selected.payment_id ? snapshot.tables.payments?.find(p => p.id === selected.payment_id) : undefined; const versionRow = selected.version_id ? snapshot.tables.contract_versions?.find(v => v.id === selected.version_id) : undefined; const contractRow = (selected.contract_id || versionRow?.contract_id) ? snapshot.tables.financial_contracts?.find(c => c.id === (selected.contract_id || versionRow?.contract_id)) : undefined; const enrId = selected.enrollment_id || paymentRow?.enrollment_id || contractRow?.enrollment_id || (collection === 'enrollments' ? selected.id : undefined); const studId = selected.student_id || (enrId ? snapshot.tables.enrollments?.find(e => e.id === enrId)?.student_id : undefined); const mat = studId ? snapshot.tables.students?.find(s => s.id === studId)?.matricule : undefined; return mat ? <div className="btn-group">{canOpenFinancialDossier && <button type="button" className="btn btn-primary" onClick={() => { setSelected(null); setPaymentDossier(String(mat)); }}>{section === 'fin_contracts' ? 'Gérer le contrat' : 'Gérer les versements'}</button>}<Link className="btn btn-outline" href={`/etudiants/${encodeURIComponent(String(mat))}`}>Ouvrir le dossier étudiant ({String(mat)})</Link></div> : null; })()}</WorkPage>}
       {playback && (
         <WorkPage title={playback.title} onClose={() => setPlayback(null)}>
           {playback.error ? <p role="alert">{playback.error}</p> : playback.url && playback.inline ? (
