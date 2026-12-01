@@ -26,6 +26,7 @@ export default function GroupsWorkspace() {
 
   const [activeTab, setActiveTab] = useState<'classes' | 'unassigned'>('classes');
   const [searchQuery, setSearchQuery] = useState('');
+  const [unassignedSearch, setUnassignedSearch] = useState('');
   const [selectedFiliere, setSelectedFiliere] = useState<string>('ALL');
   const [selectedNiveau, setSelectedNiveau] = useState<string>('ALL');
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
@@ -128,6 +129,19 @@ export default function GroupsWorkspace() {
     return yearStudents.filter(s => !s.groupId || s.groupe === 'Non affecté' || s.groupe === 'Sans groupe');
   }, [yearStudents]);
 
+  const filteredUnassignedStudents = useMemo(() => {
+    const q = unassignedSearch.trim().toLowerCase();
+    if (!q) return unassignedStudents;
+    return unassignedStudents.filter(s =>
+      s.matricule.toLowerCase().includes(q) ||
+      `${s.firstname} ${s.lastname}`.toLowerCase().includes(q) ||
+      (s.filiere || '').toLowerCase().includes(q) ||
+      (s.niveau || '').toLowerCase().includes(q)
+    );
+  }, [unassignedStudents, unassignedSearch]);
+
+  const hasActiveClassFilters = Boolean(searchQuery.trim() || selectedFiliere !== 'ALL' || selectedNiveau !== 'ALL');
+
   // Filtrage des groupes
   const filteredGroups = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -176,18 +190,26 @@ export default function GroupsWorkspace() {
         description={`Consultez la composition exacte de chaque classe, l'effectif des inscrits et les étudiants rattachés pour l'année ${currentYearName}.`}
       >
         {activeGroup ? (
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={() => { setSelectedGroupId(null); setStudentSearch(''); }}
-          >
-            <ArrowLeft size={16} />
-            <span>Retour à toutes les classes</span>
-          </button>
+          <>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => { setSelectedGroupId(null); setStudentSearch(''); }}
+            >
+              <ArrowLeft size={16} />
+              <span>Toutes les classes</span>
+            </button>
+            <Link
+              className="btn btn-outline"
+              href={`/academique/emploi-du-temps?groupe=${encodeURIComponent(activeGroup.id)}`}
+            >
+              Emploi du temps
+            </Link>
+          </>
         ) : (
           activeTab === 'classes' && perms.permissions.includes('academic.group.manage') && (
-            <Link className="btn btn-outline" href="/academique/referentiel">
-              Gérer les groupes dans le référentiel →
+            <Link className="btn btn-outline" href="/academique/referentiel?collection=groups">
+              Gérer les groupes →
             </Link>
           )
         )}
@@ -227,29 +249,27 @@ export default function GroupsWorkspace() {
           <DataPanel
             title={activeGroup.name}
             description={[activeGroup.niveau, ...(activeGroup.filieres || [])].filter(Boolean).join(' · ') || 'Classe de l’année consultée'}
-            meta={
-              <div className="btn-group">
-                <span className="pill pill-success">{activeGroup.studentsCount} étudiants inscrits</span>
-                <label htmlFor="quick-group-select" className="sr-only">Changer de classe</label>
-                <select
-                  id="quick-group-select"
-                  className="select-input"
-                  value={activeGroup.id}
-                  onChange={e => { setSelectedGroupId(e.target.value); setStudentSearch(''); }}
-                >
-                  {groupsWithDetails.map(g => (
-                    <option key={g.id} value={g.id}>
-                      {g.name} ({g.studentsCount} étud.)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            }
+            meta={<span className="pill pill-success">{activeGroup.studentsCount} étudiant{activeGroup.studentsCount > 1 ? 's' : ''}</span>}
             footer={`Affichage de ${filteredClassStudents.length} sur ${activeGroup.studentsCount} étudiant(s)`}
             toolbar={
               <div className="panel-filter-grid">
                 <label className="form-group">
-                  Filtrer les étudiants de cette classe
+                  Changer de classe
+                  <select
+                    id="quick-group-select"
+                    className="select-input"
+                    value={activeGroup.id}
+                    onChange={e => { setSelectedGroupId(e.target.value); setStudentSearch(''); }}
+                  >
+                    {groupsWithDetails.map(g => (
+                      <option key={g.id} value={g.id}>
+                        {g.name} ({g.studentsCount} étud.)
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="form-group">
+                  Rechercher un étudiant
                   <span className="assessment-search-input">
                     <Search size={18} aria-hidden="true" />
                     <input
@@ -261,14 +281,14 @@ export default function GroupsWorkspace() {
                     />
                   </span>
                 </label>
-                <div className="btn-group" style={{ alignItems: 'flex-end' }}>
+                <div className="btn-group">
                   {studentSearch && (
                     <button
                       type="button"
                       className="btn btn-sm btn-outline"
                       onClick={() => setStudentSearch('')}
                     >
-                      Effacer le filtre
+                      Effacer
                     </button>
                   )}
                   {filteredClassStudents.length > 0 && (
@@ -294,7 +314,7 @@ export default function GroupsWorkspace() {
                         );
                       }}
                     >
-                      Exporter la liste CSV ({filteredClassStudents.length})
+                      Exporter CSV ({filteredClassStudents.length})
                     </button>
                   )}
                 </div>
@@ -455,12 +475,12 @@ export default function GroupsWorkspace() {
               </button>
             </div>
           }
-          footer={activeTab === 'classes' ? `${filteredGroups.length} classe(s) affichée(s) sur ${yearGroups.length}` : `${unassignedStudents.length} étudiant(s) non affecté(s)`}
+          footer={activeTab === 'classes' ? `${filteredGroups.length} classe(s) affichée(s) sur ${yearGroups.length}` : `${filteredUnassignedStudents.length} étudiant(s) affiché(s) sur ${unassignedStudents.length}`}
           toolbar={
             activeTab === 'classes' ? (
               <div className="panel-filter-grid">
                 <label className="form-group">
-                  Rechercher une classe ou un étudiant
+                  Rechercher
                   <span className="assessment-search-input">
                     <Search size={18} aria-hidden="true" />
                     <input
@@ -498,8 +518,35 @@ export default function GroupsWorkspace() {
                     ))}
                   </select>
                 </label>
+                {hasActiveClassFilters && (
+                  <div className="btn-group">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      onClick={() => { setSearchQuery(''); setSelectedFiliere('ALL'); setSelectedNiveau('ALL'); }}
+                    >
+                      Réinitialiser
+                    </button>
+                  </div>
+                )}
               </div>
-            ) : undefined
+            ) : (
+              <div className="panel-filter-grid">
+                <label className="form-group">
+                  Rechercher un étudiant non affecté
+                  <span className="assessment-search-input">
+                    <Search size={18} aria-hidden="true" />
+                    <input
+                      type="search"
+                      className="input"
+                      placeholder="Matricule, nom, filière ou niveau…"
+                      value={unassignedSearch}
+                      onChange={e => setUnassignedSearch(e.target.value)}
+                    />
+                  </span>
+                </label>
+              </div>
+            )
           }
         >
           {activeTab === 'classes' ? (
@@ -511,9 +558,9 @@ export default function GroupsWorkspace() {
                     <tr>
                       <th>Classe / Groupe</th>
                       <th>Niveau</th>
-                      <th>Filières rattachées</th>
-                      <th>Effectif étudiants</th>
-                      <th>Cours affectés</th>
+                      <th>Filières</th>
+                      <th>Effectif</th>
+                      <th>Cours</th>
                       <th style={{ textAlign: 'right' }}>Action</th>
                     </tr>
                   </thead>
@@ -526,32 +573,21 @@ export default function GroupsWorkspace() {
                           onClick={() => setSelectedGroupId(group.id)}
                         >
                           <td>
-                            <strong style={{ fontSize: '14px', color: 'var(--primary, #202a51)' }}>
-                              {group.name}
-                            </strong>
+                            <strong>{group.name}</strong>
                           </td>
                           <td>
-                            {group.niveau ? (
-                              <span className="pill pill-default">{group.niveau}</span>
+                            {group.niveau || <span className="cell-sub">—</span>}
+                          </td>
+                          <td>
+                            {(group.filieres || []).length > 0 ? (
+                              <span>{group.filieres.join(' · ')}</span>
                             ) : (
-                              <span className="cell-sub">—</span>
+                              <span className="cell-sub">Non renseignée</span>
                             )}
                           </td>
                           <td>
-                            <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                              {(group.filieres || []).length > 0 ? (
-                                group.filieres.map(f => (
-                                  <span key={f} className="pill pill-info">{f}</span>
-                                ))
-                              ) : (
-                                <span className="cell-sub">Non renseignée</span>
-                              )}
-                            </div>
-                          </td>
-                          <td>
                             <span
-                              className={`pill ${group.studentsCount > 0 ? 'pill-success' : 'pill-warning'}`}
-                              style={{ fontWeight: 600 }}
+                              className={`pill ${group.studentsCount > 0 ? 'pill-success' : 'pill-default'}`}
                             >
                               {group.studentsCount} étudiant{group.studentsCount > 1 ? 's' : ''}
                             </span>
@@ -566,14 +602,14 @@ export default function GroupsWorkspace() {
                           <td style={{ textAlign: 'right' }}>
                             <button
                               type="button"
-                              className="btn btn-sm btn-primary"
+                              className="btn btn-sm btn-outline"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setSelectedGroupId(group.id);
                               }}
                               style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                             >
-                              <span>Voir la liste ({group.studentsCount})</span>
+                              <span>Ouvrir</span>
                               <ArrowRight size={14} />
                             </button>
                           </td>
@@ -606,7 +642,7 @@ export default function GroupsWorkspace() {
                   </tr>
                 </thead>
                 <tbody>
-                  {unassignedStudents.map(student => (
+                  {filteredUnassignedStudents.map(student => (
                     <tr key={student.matricule}>
                       <td>
                         {canViewStudent ? (
@@ -645,10 +681,12 @@ export default function GroupsWorkspace() {
                       </td>
                     </tr>
                   ))}
-                  {unassignedStudents.length === 0 && (
+                  {filteredUnassignedStudents.length === 0 && (
                     <tr>
                       <td colSpan={6} style={{ textAlign: 'center', padding: '36px' }}>
-                        Tous les étudiants inscrits sont affectés à une classe !
+                        {unassignedStudents.length === 0
+                          ? 'Tous les étudiants inscrits sont affectés à une classe !'
+                          : `Aucun étudiant non affecté ne correspond à « ${unassignedSearch} ».`}
                       </td>
                     </tr>
                   )}
