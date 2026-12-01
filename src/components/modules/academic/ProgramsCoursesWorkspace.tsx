@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { usePortal } from '@/hooks/usePortal';
 import WorkPage from '@/components/ui/WorkPage';
 import PageHeader from '@/components/ui/PageHeader';
+import DataPanel from '@/components/ui/DataPanel';
+import SecondaryDetails from '@/components/ui/SecondaryDetails';
 import ResponsiveTable from '@/components/ui/ResponsiveTable';
 import ReferenceCrudWorkspace from './ReferenceCrudWorkspace';
 import CourseAssignmentDialog from './CourseAssignmentDialog';
@@ -15,6 +17,7 @@ export default function ProgramsCoursesWorkspace() {
   const tables = portal.relationalSnapshot.tables;
   const [groupId, setGroupId] = useState('');
   const [semesterId, setSemesterId] = useState('');
+  const [subjectQuery, setSubjectQuery] = useState('');
   const [task, setTask] = useState<{ collection: string; create?: boolean; editId?: string } | null>(null);
   const [assigning, setAssigning] = useState<{ groupId: string; offeringId: string; componentId: string } | null>(null);
   const refreshedEmptySemesters = useRef(false);
@@ -164,81 +167,242 @@ export default function ProgramsCoursesWorkspace() {
     }
   }, [groupId, portal.perms.scope.ownDataOnly, onlyGroupId, onlyCurriculumId, tables.curriculum_semesters]);
 
+  const normalizedSubjectQuery = subjectQuery.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const componentRows = components.map(component => {
+    const subject = tables.subjects?.find(row => row.id === component.subject_id && !row.archived_at);
+    if (!subject) return null;
+    const unit = tables.teaching_units?.find(u => u.id === component.unit_id && !u.archived_at);
+    const compSem = semesters.find(s => s.id === unit?.semester_id);
+    const code = formatSubjectCode(component.code || subject.code, subject.name, Number(compSem?.position) || undefined);
+    const scheduleHref = canSchedule
+      ? `/academique/emploi-du-temps?matiere=${encodeURIComponent(component.id)}${selectedOption?.isRealGroup ? `&groupe=${encodeURIComponent(selectedOption.id)}` : ''}`
+      : '/academique/emploi-du-temps';
+    const groupOffering = selectedOption?.isRealGroup
+      ? (tables.academic_offerings || []).find(o => !o.archived_at && o.curriculum_id === curriculum?.id && (tables.group_offerings || []).some(go => !go.archived_at && go.group_id === selectedOption.id && go.offering_id === o.id))
+      : undefined;
+    const compAssignments = selectedOption?.isRealGroup
+      ? (tables.teaching_assignments || []).filter(a => !a.archived_at && a.group_id === selectedOption.id && a.component_id === component.id)
+      : [];
+    const assignedTeacherNames = [...new Set(compAssignments.map(a => {
+      const t = (tables.teachers || []).find(row => row.id === a.teacher_id);
+      const s = t ? (tables.staff || []).find(row => row.id === t.staff_id) : undefined;
+      const p = s ? (tables.people || []).find(row => row.id === s.person_id) : undefined;
+      return p ? `${String(p.firstname || '').trim()} ${String(p.lastname || '').trim()}`.trim() : '';
+    }).filter(Boolean))];
+    return { component, subject, compSem, code, scheduleHref, groupOffering, assignedTeacherNames };
+  }).filter((row): row is NonNullable<typeof row> => Boolean(row));
+
+  const visibleComponentRows = normalizedSubjectQuery
+    ? componentRows.filter(row => {
+        const hay = `${String(row.subject.name)} ${row.code || ''} ${row.assignedTeacherNames.join(' ')}`
+          .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        return hay.includes(normalizedSubjectQuery);
+      })
+    : componentRows;
+
+  const totalCredits = componentRows.reduce((sum, row) => sum + (Number(row.component.credits) || 0), 0);
+
   return <div className="domain-workspace workspace-stack">
     <PageHeader
       eyebrow="PÉDAGOGIE & PROGRAMMES"
       title="Programmes de cours et matières"
-      description="Maquettes pédagogiques, unités d'enseignement et volumes horaires par formation."
-    />
-    <section className="card" aria-label="Choisir le programme">
-      <div className="form-grid">
-        <label className="form-group">
-          1. Groupe
-          <select className="select-input" value={groupId} onChange={event => selectGroup(event.target.value)}>
-            <option value="">Choisir un groupe</option>
-            {groupOptions.map(opt => (
-              <option key={opt.id} value={opt.id}>{opt.label}</option>
-            ))}
-          </select>
-        </label>
-        <label className="form-group">
-          2. Semestre
-          <select className="select-input" disabled={!curriculum} value={semesterId} onChange={event => setSemesterId(event.target.value)}>
-            <option value="">Choisir un semestre</option>
-            {semesters.map(row => <option key={row.id} value={row.id}>{semLabel(row)}</option>)}
-            {semesters.length > 1 && <option value="ALL">Tous les semestres ({allCurriculumComponents.length} matières)</option>}
-          </select>
-        </label>
-      </div>
-      {!groupId ? (
-        <div>
-          <p>Choisissez un groupe puis un semestre pour afficher ou compléter les matières du programme.</p>
-          {groupOptions.length > 0 && (
-            <div className="btn-group" style={{ flexWrap: 'wrap', gap: '8px', marginTop: '10px' }}>
+      description="Maquettes pédagogiques, unités d’enseignement et affectations par groupe et semestre."
+    >
+      {editableProgram && (
+        <button type="button" className="btn btn-primary" onClick={() => { if (showAllSemesters && semesters[0]) setSemesterId(semesters[0].id); setTask({ collection: 'subjects', create: true }); }}>
+          Ajouter une matière
+        </button>
+      )}
+      {editableProgram && (
+        <button type="button" className="btn btn-outline" onClick={() => setTask({ collection: 'curriculum_semesters', create: true })}>
+          Ajouter un semestre
+        </button>
+      )}
+      {editableProgram && semester && (
+        <button type="button" className="btn btn-outline" onClick={() => setTask({ collection: 'curriculum_semesters', editId: semester.id })}>
+          Modifier le semestre
+        </button>
+      )}
+    </PageHeader>
+    {!year && <p className="restricted-box">Choisissez une année scolaire précise avant d’ajouter ou de modifier des matières.</p>}
+
+    <DataPanel
+      title={selectedOption ? `${selectedOption.name}${activeSemesterLabel ? ` · ${activeSemesterLabel}` : ''}` : 'Sélection du programme'}
+      description={
+        selectedOption && (semester || showAllSemesters)
+          ? `${componentRows.length} matière${componentRows.length > 1 ? 's' : ''}${totalCredits > 0 ? ` · ${totalCredits.toLocaleString('fr-FR')} crédit(s)` : ''}`
+          : 'Choisissez un groupe puis un semestre pour consulter ou compléter les matières du programme.'
+      }
+      meta={
+        curriculum ? (
+          <span className={`pill ${curriculum.status === 'APPROVED' ? 'pill-success' : 'pill-default'}`}>
+            {curriculum.status === 'APPROVED' ? 'Programme approuvé' : 'Maquette modifiable'}
+          </span>
+        ) : undefined
+      }
+      toolbar={
+        <div className="panel-filter-grid">
+          <label className="form-group">
+            1. Groupe
+            <select className="select-input" value={groupId} onChange={event => { selectGroup(event.target.value); setSubjectQuery(''); }}>
+              <option value="">Choisir un groupe</option>
               {groupOptions.map(opt => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  className="btn btn-sm btn-outline"
-                  onClick={() => selectGroup(opt.id)}
-                >
-                  {opt.label}
-                </button>
+                <option key={opt.id} value={opt.id}>{opt.label}</option>
               ))}
-            </div>
+            </select>
+          </label>
+          <label className="form-group">
+            2. Semestre
+            <select className="select-input" disabled={!curriculum} value={semesterId} onChange={event => setSemesterId(event.target.value)}>
+              <option value="">Choisir un semestre</option>
+              {semesters.map(row => <option key={row.id} value={row.id}>{semLabel(row)}</option>)}
+              {semesters.length > 1 && <option value="ALL">Tous les semestres ({allCurriculumComponents.length} matières)</option>}
+            </select>
+          </label>
+          {(semester || showAllSemesters) && (semesterId || groupId) && (
+            <label className="form-group">
+              Rechercher
+              <input
+                type="search"
+                className="input"
+                placeholder="Matière, code ou enseignant…"
+                value={subjectQuery}
+                onChange={event => setSubjectQuery(event.target.value)}
+              />
+            </label>
           )}
         </div>
-      ) : !curriculum ? <p>Aucun programme de cours n’est rattaché à ce groupe.</p> : !semesters.length ? <p>Ce programme ne contient pas encore de semestre.</p> : null}
-      {curriculum && <div className="btn-group">{editableProgram && <><button className="btn btn-outline" onClick={() => setTask({ collection: 'curriculum_semesters', create: true })}>Ajouter un semestre</button>{semester && <button className="btn btn-outline" onClick={() => setTask({ collection: 'curriculum_semesters', editId: semester.id })}>Modifier le semestre</button>}</>}{curriculum.status === 'APPROVED' && <span className="pill pill-success">Programme approuvé</span>}{selectedOption && <span className="pill pill-default">Groupe : {selectedOption.name}</span>}</div>}
-      {!year && <p className="restricted-box">Choisissez une année scolaire précise avant d’ajouter ou de modifier des matières.</p>}
-    </section>
-    {(semester || showAllSemesters) && (semesterId || groupId) && <section className="card" aria-label="Matières du semestre">
-      <div className="card-header"><div><h2>{selectedOption ? `${selectedOption.name} · ${activeSemesterLabel}` : activeSemesterLabel}</h2><p>{context}</p></div>{editableProgram && <button className="btn btn-primary" onClick={() => { if (showAllSemesters && semesters[0]) setSemesterId(semesters[0].id); setTask({ collection: 'subjects', create: true }); }}>Ajouter une matière</button>}</div>
-      <div className="table-wrap"><ResponsiveTable className="data-table"><thead><tr><th>Matière</th><th>Code</th>{showAllSemesters && <th>Semestre</th>}<th>Crédits</th>{selectedOption?.isRealGroup && <th>Enseignant</th>}<th>Actions</th></tr></thead><tbody>{components.map(component => {
-        const subject = tables.subjects?.find(row => row.id === component.subject_id && !row.archived_at);
-        if (!subject) return null;
-        const unit = tables.teaching_units?.find(u => u.id === component.unit_id && !u.archived_at);
-        const compSem = semesters.find(s => s.id === unit?.semester_id);
-        const code = formatSubjectCode(component.code || subject.code, subject.name, Number(compSem?.position) || undefined);
-        const scheduleHref = canSchedule
-          ? `/academique/emploi-du-temps?matiere=${encodeURIComponent(component.id)}${selectedOption?.isRealGroup ? `&groupe=${encodeURIComponent(selectedOption.id)}` : ''}`
-          : '/academique/emploi-du-temps';
-        const groupOffering = selectedOption?.isRealGroup
-          ? (tables.academic_offerings || []).find(o => !o.archived_at && o.curriculum_id === curriculum?.id && (tables.group_offerings || []).some(go => !go.archived_at && go.group_id === selectedOption.id && go.offering_id === o.id))
-          : undefined;
-        const compAssignments = selectedOption?.isRealGroup
-          ? (tables.teaching_assignments || []).filter(a => !a.archived_at && a.group_id === selectedOption.id && a.component_id === component.id)
-          : [];
-        const assignedTeacherNames = [...new Set(compAssignments.map(a => {
-          const t = (tables.teachers || []).find(row => row.id === a.teacher_id);
-          const s = t ? (tables.staff || []).find(row => row.id === t.staff_id) : undefined;
-          const p = s ? (tables.people || []).find(row => row.id === s.person_id) : undefined;
-          return p ? `${String(p.firstname || '').trim()} ${String(p.lastname || '').trim()}`.trim() : '';
-        }).filter(Boolean))];
-        return <tr key={component.id}><td><strong>{String(subject.name)}</strong></td><td>{code || 'Code non renseigné'}</td>{showAllSemesters && <td>{semLabel(compSem || semesters[0]) || 'Semestre 1'}</td>}<td>{String(component.credits ?? 'Non renseignés')}</td>{selectedOption?.isRealGroup && <td>{assignedTeacherNames.join(', ') || <span className="cell-sub">Non affecté</span>}</td>}<td><div className="btn-group">{canEdit && year && <button className="btn btn-outline" onClick={() => setTask({ collection: 'subjects', editId: subject.id })}>Modifier la matière</button>}{selectedOption?.isRealGroup && groupOffering && canAssign && year && <button className="btn btn-outline" onClick={() => setAssigning({ groupId: selectedOption.id, offeringId: String(groupOffering.id), componentId: String(component.id) })}>{assignedTeacherNames.length ? 'Changer l’enseignant' : 'Affecter un enseignant'}</button>}{portal.perms.permissions.includes('schedule.view') && <Link className="btn btn-outline" href={scheduleHref}>{canSchedule ? 'Programmer un cours' : 'Voir l’emploi du temps'}</Link>}</div></td></tr>;
-      })}{!components.length && <tr><td colSpan={(showAllSemesters ? 5 : 4) + (selectedOption?.isRealGroup ? 1 : 0)}>Aucune matière dans ce semestre. Ajoutez la première matière pour préparer les cours.</td></tr>}</tbody></ResponsiveTable></div>
-    </section>}
-    {canEdit && unassigned.length > 0 && <section className="card"><h2>Matières sans rattachement renseigné ({unassigned.length})</h2><p>Ces matières sont conservées dans le catalogue, sans semestre associé.</p>{unassigned.map(subject => <p key={subject.id}>{String(subject.name)} · {formatSubjectCode(subject.code, subject.name) || 'Code non renseigné'}</p>)}</section>}
+      }
+      footer={
+        (semester || showAllSemesters) && (semesterId || groupId)
+          ? `${visibleComponentRows.length} sur ${componentRows.length} matière(s) affichée(s)`
+          : `${groupOptions.length} groupe(s) disponible(s)`
+      }
+    >
+      {!groupId ? (
+        <div className="table-wrap">
+          <ResponsiveTable className="data-table">
+            <thead>
+              <tr>
+                <th>Classe / Groupe</th>
+                <th>Niveau</th>
+                <th>Matières</th>
+                <th>Statut</th>
+                <th style={{ textAlign: 'right' }}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {groupOptions.map(opt => {
+                const count = opt.curriculum
+                  ? (tables.curriculum_components || []).filter(c => !c.archived_at && c.curriculum_id === opt.curriculum?.id).length
+                  : 0;
+                return (
+                  <tr key={opt.id} style={{ cursor: 'pointer' }} onClick={() => selectGroup(opt.id)}>
+                    <td><strong>{opt.name}</strong></td>
+                    <td>{opt.level ? String(opt.level.name) : <span className="cell-sub">—</span>}</td>
+                    <td>
+                      <span className={`pill ${count > 0 ? 'pill-info' : 'pill-default'}`}>
+                        {count} matière{count > 1 ? 's' : ''}
+                      </span>
+                    </td>
+                    <td>
+                      {opt.curriculum ? (
+                        <span className={`pill ${opt.curriculum.status === 'APPROVED' ? 'pill-success' : 'pill-default'}`}>
+                          {opt.curriculum.status === 'APPROVED' ? 'Approuvé' : 'Brouillon'}
+                        </span>
+                      ) : (
+                        <span className="cell-sub">Sans programme</span>
+                      )}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button type="button" className="btn btn-sm btn-outline" onClick={e => { e.stopPropagation(); selectGroup(opt.id); }}>
+                        Ouvrir
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!groupOptions.length && (
+                <tr><td colSpan={5} style={{ textAlign: 'center', padding: '32px' }}>Aucun groupe disponible pour cette année.</td></tr>
+              )}
+            </tbody>
+          </ResponsiveTable>
+        </div>
+      ) : !curriculum ? (
+        <p className="cell-sub">Aucun programme de cours n’est rattaché à ce groupe.</p>
+      ) : !semesters.length ? (
+        <p className="cell-sub">Ce programme ne contient pas encore de semestre.</p>
+      ) : (
+        <div className="table-wrap" aria-label="Matières du semestre">
+          <ResponsiveTable className="data-table">
+            <thead>
+              <tr>
+                <th>Matière</th>
+                <th>Code</th>
+                {showAllSemesters && <th>Semestre</th>}
+                <th>Crédits</th>
+                {selectedOption?.isRealGroup && <th>Enseignant</th>}
+                <th style={{ textAlign: 'right' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleComponentRows.map(({ component, subject, compSem, code, scheduleHref, groupOffering, assignedTeacherNames }) => (
+                <tr key={component.id}>
+                  <td><strong>{String(subject.name)}</strong></td>
+                  <td><code>{code || '—'}</code></td>
+                  {showAllSemesters && <td>{semLabel(compSem || semesters[0]) || 'Semestre 1'}</td>}
+                  <td>{component.credits != null ? String(component.credits) : <span className="cell-sub">—</span>}</td>
+                  {selectedOption?.isRealGroup && (
+                    <td>{assignedTeacherNames.join(', ') || <span className="cell-sub">Non affecté</span>}</td>
+                  )}
+                  <td style={{ textAlign: 'right' }}>
+                    <div className="btn-group" style={{ justifyContent: 'flex-end' }}>
+                      {canEdit && year && (
+                        <button type="button" className="btn btn-sm btn-outline" onClick={() => setTask({ collection: 'subjects', editId: subject.id })}>
+                          Modifier la matière
+                        </button>
+                      )}
+                      {selectedOption?.isRealGroup && groupOffering && canAssign && year && (
+                        <button type="button" className="btn btn-sm btn-outline" onClick={() => setAssigning({ groupId: selectedOption.id, offeringId: String(groupOffering.id), componentId: String(component.id) })}>
+                          {assignedTeacherNames.length ? 'Changer l’enseignant' : 'Affecter un enseignant'}
+                        </button>
+                      )}
+                      {portal.perms.permissions.includes('schedule.view') && (
+                        <Link className="btn btn-sm btn-outline" href={scheduleHref}>
+                          {canSchedule ? 'Programmer un cours' : 'Voir l’emploi du temps'}
+                        </Link>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {!visibleComponentRows.length && (
+                <tr>
+                  <td colSpan={(showAllSemesters ? 5 : 4) + (selectedOption?.isRealGroup ? 1 : 0)} style={{ textAlign: 'center', padding: '32px' }}>
+                    {subjectQuery
+                      ? `Aucune matière ne correspond à « ${subjectQuery} ».`
+                      : 'Aucune matière dans ce semestre. Ajoutez la première matière pour préparer les cours.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </ResponsiveTable>
+        </div>
+      )}
+    </DataPanel>
+
+    {canEdit && unassigned.length > 0 && (
+      <SecondaryDetails title={`Matières sans semestre associé (${unassigned.length})`}>
+        <p className="cell-sub">Ces matières sont conservées dans le catalogue, sans semestre associé.</p>
+        <div className="schedule-secondary-list">
+          {unassigned.map(subject => (
+            <p key={subject.id} style={{ margin: 0 }}>
+              <strong>{String(subject.name)}</strong> · <code>{formatSubjectCode(subject.code, subject.name) || '—'}</code>
+            </p>
+          ))}
+        </div>
+      </SecondaryDetails>
+    )}
     {task && <WorkPage title={`${task.collection === 'subjects' ? 'Matière' : 'Semestre'} · ${context}`} onClose={() => setTask(null)}>
       <ReferenceCrudWorkspace section="acad_program" setup={{ collection: task.collection, yearId: year?.id || '', yearName: year?.name || '', createOnLoad: task.create ?? false, editId: task.editId,
         contextValues: task.collection === 'curriculum_semesters' ? { curriculum_id: curriculum?.id || '' } : task.create && task.collection === 'subjects' ? { semester_id: semester?.id || semesters[0]?.id || '' } : undefined,
