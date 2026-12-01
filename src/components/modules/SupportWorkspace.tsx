@@ -15,10 +15,15 @@ import DrawerActions from '@/components/ui/DrawerActions';
 import ResponsiveTable from '@/components/ui/ResponsiveTable';
 import PageHeader from '@/components/ui/PageHeader';
 import DataPanel from '@/components/ui/DataPanel';
+import WorkspaceSummary from '@/components/ui/WorkspaceSummary';
 import StudentProgramCorrectionDialog from './StudentProgramCorrectionDialog';
+import { Inbox, Clock, CheckCircle2 } from 'lucide-react';
 
 type Action = { kind: 'create' } | { kind: 'reply'; ticketId: string } | { kind: 'transition'; ticketId: string; target: 'IN_PROGRESS' | 'RESOLVED' };
 const priorities: Record<string, string> = { LOW: 'Faible', MEDIUM: 'Normale', HIGH: 'Haute', CRITICAL: 'Critique' };
+const statusPillClass = (value: string) => value === 'RESOLVED' || value === 'CLOSED' ? 'pill-success' : value === 'IN_PROGRESS' ? 'pill-info' : 'pill-warning';
+const priorityPillClass = (value: string) => value === 'CRITICAL' ? 'pill-danger' : value === 'HIGH' ? 'pill-warning' : 'pill-default';
+const formatTicketDate = (value: unknown) => value ? new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lome' }).format(new Date(String(value))) : '—';
 export default function SupportWorkspace({ corrections = false }: { corrections?: boolean }) {
   const portal = usePortal();
   const [directory, setDirectory] = useState<SupportDirectory | null>(null);
@@ -80,13 +85,160 @@ export default function SupportWorkspace({ corrections = false }: { corrections?
     {!directory.yearId && <p className="info-box">Toutes les années : consultation uniquement. Choisissez une année précise pour écrire.</p>}
     {success && <p role="status" className="info-box">{success}</p>}
     {loadError && <p role="alert" className="restricted-box">{loadError}<button className="btn btn-outline" onClick={() => setReload(value => value + 1)}>Réessayer</button></p>}
-    <DataPanel title="Suivi des demandes" meta={<span className="data-panel-title-count">{tickets.length} / {directory.tickets.length} demande(s)</span>} toolbar={<ListFilters count={directory.tickets.length} active={Boolean(query || status)}><div className="panel-filter-grid"><label className="form-group">Rechercher une demande<input type="search" className="input" value={query} onChange={event => setQuery(event.target.value)} placeholder="Référence, titre ou description" /></label><label className="form-group">État<select className="select-input" value={status} onChange={event => setStatus(event.target.value)}><option value="">Tous les états</option>{Object.entries(SUPPORT_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
-      </ListFilters>}>
-      <ResponsiveTable className="data-table"><thead><tr><th>Demande</th><th>Priorité</th><th>État</th><th>Action</th></tr></thead><tbody>{tickets.map(ticket => <tr key={ticket.id}><td><strong>{String(ticket.title)}</strong><div className="cell-sub">{String(ticket.reference)}</div>{studentsByTicket.has(ticket.id) && <div className="cell-sub">{studentsByTicket.get(ticket.id)?.name} · {studentsByTicket.get(ticket.id)?.matricule}</div>}</td><td>{priorities[String(ticket.priority)] || 'Non renseignée'}</td><td>{SUPPORT_STATUS_LABELS[String(ticket.status)] || String(ticket.status)}</td><td><button className="btn btn-outline" onClick={() => setSelectedId(ticket.id)}>Ouvrir le suivi</button></td></tr>)}{!tickets.length && <tr><td colSpan={4}>{query || status ? 'Aucune demande pour ces filtres.' : 'Aucune demande.'}</td></tr>}</tbody></ResponsiveTable>
+    <WorkspaceSummary
+      label={corrections ? 'Vue d’ensemble des corrections scolaires' : 'Vue d’ensemble des demandes de support'}
+      items={[
+        {
+          label: 'En attente',
+          value: directory.tickets.filter(t => t.status === 'OPEN').length.toLocaleString('fr-FR'),
+          description: 'Demandes ouvertes à prendre en charge',
+          icon: <Inbox size={20} />,
+          tone: directory.tickets.some(t => t.status === 'OPEN') ? 'warning' : undefined,
+        },
+        {
+          label: 'En cours',
+          value: directory.tickets.filter(t => t.status === 'IN_PROGRESS').length.toLocaleString('fr-FR'),
+          description: 'Demandes en cours de traitement',
+          icon: <Clock size={20} />,
+          tone: 'primary',
+        },
+        {
+          label: 'Résolues',
+          value: directory.tickets.filter(t => ['RESOLVED', 'CLOSED'].includes(String(t.status))).length.toLocaleString('fr-FR'),
+          description: 'Demandes clôturées sur cette année',
+          icon: <CheckCircle2 size={20} />,
+        },
+      ]}
+    />
+    <DataPanel
+      title={corrections ? 'Demandes de correction' : 'Suivi des demandes'}
+      meta={<span className="data-panel-title-count">{tickets.length} / {directory.tickets.length} demande(s)</span>}
+      toolbar={
+        <ListFilters count={directory.tickets.length} active={Boolean(query || status)}>
+          <div className="panel-filter-grid">
+            <label className="form-group">Rechercher
+              <input type="search" className="input" value={query} onChange={event => setQuery(event.target.value)} placeholder="Référence, étudiant, titre…" />
+            </label>
+            <label className="form-group">État
+              <select className="select-input" value={status} onChange={event => setStatus(event.target.value)}>
+                <option value="">Tous les états</option>
+                {Object.entries(SUPPORT_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            {(query || status) && (
+              <div className="btn-group">
+                <button type="button" className="btn btn-sm btn-outline" onClick={() => { setQuery(''); setStatus(''); }}>Réinitialiser</button>
+              </div>
+            )}
+          </div>
+        </ListFilters>
+      }
+    >
+      <div className="table-wrap">
+        <ResponsiveTable className="data-table">
+          <thead>
+            <tr>
+              <th>Demande</th>
+              <th>Date</th>
+              <th>Priorité</th>
+              <th>État</th>
+              <th style={{ textAlign: 'right' }}>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tickets.map(ticket => (
+              <tr key={ticket.id}>
+                <td>
+                  <strong>{String(ticket.title)}</strong>
+                  <div className="cell-sub">
+                    {String(ticket.reference)}
+                    {studentsByTicket.has(ticket.id) && ` · ${studentsByTicket.get(ticket.id)?.name} (${studentsByTicket.get(ticket.id)?.matricule})`}
+                  </div>
+                </td>
+                <td className="cell-sub">{formatTicketDate(ticket.created_at)}</td>
+                <td><span className={`pill ${priorityPillClass(String(ticket.priority))}`}>{priorities[String(ticket.priority)] || 'Normale'}</span></td>
+                <td><span className={`pill ${statusPillClass(String(ticket.status))}`}>{SUPPORT_STATUS_LABELS[String(ticket.status)] || String(ticket.status)}</span></td>
+                <td style={{ textAlign: 'right' }}>
+                  <button type="button" className="btn btn-sm btn-outline" onClick={() => setSelectedId(ticket.id)}>Ouvrir le suivi</button>
+                </td>
+              </tr>
+            ))}
+            {!tickets.length && (
+              <tr>
+                <td colSpan={5} style={{ textAlign: 'center', padding: '32px' }}>
+                  {query || status ? 'Aucune demande pour ces filtres.' : 'Aucune demande enregistrée.'}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </ResponsiveTable>
+      </div>
     </DataPanel>
-    {selected && <WorkPage title={String(selected.title)} onClose={() => setSelectedId(null)}><div className="workspace-stack support-thread"><p className="cell-sub">{String(selected.reference)} · {SUPPORT_STATUS_LABELS[String(selected.status)]}</p><p>{String(selected.description || 'Aucune description.')}</p>{selectedStudent && <p><strong>{selectedStudent.name}</strong> · {selectedStudent.matricule}{corrections && <Link className="btn btn-outline" href={studentPath(selectedStudent.matricule)}>Consulter le dossier étudiant</Link>}</p>}{selectedCorrection && !['RESOLVED', 'CLOSED'].includes(String(selected.status)) && <p className="info-box">Cette demande concerne une correction de filière ou de niveau. La prise en charge et les échanges ne modifient pas l’inscription. La demande reste ouverte tant que la correction effective n’est pas enregistrée.</p>}<h3>Échanges et suivi</h3>{directory.messages.filter(message => message.ticket_id === selected.id).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).map(message => <section className="card" key={message.id}><strong>{message.author_id === selected.author_id ? 'Auteur de la demande' : selectedCorrection ? 'Scolarité' : 'Support technique'}</strong><p>{String(message.body)}</p><p className="cell-sub">{String(message.created_at ? new Date(String(message.created_at)).toLocaleString('fr-FR') : '')}</p></section>)}{!directory.messages.some(message => message.ticket_id === selected.id) && <p>Aucun échange pour le moment.</p>}
-      <DrawerActions>{canCorrectSelected && ['OPEN', 'IN_PROGRESS'].includes(String(selected.status)) && <button className="btn btn-primary" onClick={() => setCorrectionId(selected.id)}>Corriger la formation</button>}{directory.yearId && !['RESOLVED', 'CLOSED'].includes(String(selected.status)) && <button className="btn btn-primary" onClick={() => open({ kind: 'reply', ticketId: selected.id })}>Répondre</button>}{directory.yearId && canManageSelected && (selected.status === 'OPEN' || !selectedCorrection && selected.status === 'IN_PROGRESS') && <button className="btn btn-outline" onClick={() => open({ kind: 'transition', ticketId: selected.id, target: selected.status === 'OPEN' ? 'IN_PROGRESS' : 'RESOLVED' })}>{selected.status === 'OPEN' ? 'Prendre en charge' : 'Résoudre la demande'}</button>}</DrawerActions>
-    </div></WorkPage>}
+    {selected && (
+      <WorkPage title={String(selected.title)} onClose={() => setSelectedId(null)}>
+        <div className="workspace-stack support-thread">
+          <div className="session-detail-hero">
+            <div className="session-detail-hero-main">
+              <div className="session-detail-badges">
+                <span className={`pill ${statusPillClass(String(selected.status))}`}>{SUPPORT_STATUS_LABELS[String(selected.status)] || String(selected.status)}</span>
+                <span className={`pill ${priorityPillClass(String(selected.priority))}`}>{priorities[String(selected.priority)] || 'Normale'}</span>
+                <span className="pill pill-default">{String(selected.reference)}</span>
+              </div>
+              {selectedStudent && (
+                <p className="session-detail-day" style={{ textTransform: 'none' }}>
+                  {selectedStudent.name} · <code>{selectedStudent.matricule}</code>
+                </p>
+              )}
+              <p className="session-detail-time">Créée le {formatTicketDate(selected.created_at)}</p>
+            </div>
+            {selectedStudent && corrections && (
+              <div className="session-detail-cta">
+                <Link className="btn btn-sm btn-outline" href={studentPath(selectedStudent.matricule)}>
+                  Consulter le dossier étudiant
+                </Link>
+              </div>
+            )}
+          </div>
+          <section className="card">
+            <p style={{ margin: 0, whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{String(selected.description || 'Aucune description.')}</p>
+          </section>
+          {selectedCorrection && !['RESOLVED', 'CLOSED'].includes(String(selected.status)) && (
+            <p className="info-box">
+              Cette demande concerne une correction de filière ou de niveau. La prise en charge et les échanges ne modifient pas l’inscription. La demande reste ouverte tant que la correction effective n’est pas enregistrée.
+            </p>
+          )}
+          <h3>Échanges et suivi</h3>
+          {directory.messages.filter(message => message.ticket_id === selected.id).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).map(message => (
+            <section className="card" key={message.id}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                <strong>{message.author_id === selected.author_id ? 'Auteur de la demande' : selectedCorrection ? 'Scolarité' : 'Support technique'}</strong>
+                <span className="cell-sub">{formatTicketDate(message.created_at)}</span>
+              </div>
+              <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{String(message.body)}</p>
+            </section>
+          ))}
+          {!directory.messages.some(message => message.ticket_id === selected.id) && <p className="cell-sub">Aucun échange pour le moment.</p>}
+          <DrawerActions>
+            {canCorrectSelected && ['OPEN', 'IN_PROGRESS'].includes(String(selected.status)) && (
+              <button className="btn btn-primary" onClick={() => setCorrectionId(selected.id)}>Corriger la formation</button>
+            )}
+            {directory.yearId && !['RESOLVED', 'CLOSED'].includes(String(selected.status)) && (
+              <button
+                className={`btn ${canCorrectSelected && ['OPEN', 'IN_PROGRESS'].includes(String(selected.status)) ? 'btn-outline' : 'btn-primary'}`}
+                onClick={() => open({ kind: 'reply', ticketId: selected.id })}
+              >
+                Répondre
+              </button>
+            )}
+            {directory.yearId && canManageSelected && (selected.status === 'OPEN' || !selectedCorrection && selected.status === 'IN_PROGRESS') && (
+              <button className="btn btn-outline" onClick={() => open({ kind: 'transition', ticketId: selected.id, target: selected.status === 'OPEN' ? 'IN_PROGRESS' : 'RESOLVED' })}>
+                {selected.status === 'OPEN' ? 'Prendre en charge' : 'Résoudre la demande'}
+              </button>
+            )}
+          </DrawerActions>
+        </div>
+      </WorkPage>
+    )}
     {correctionId && directory.programCorrection && <StudentProgramCorrectionDialog ticketId={correctionId} revision={directory.revision} directory={directory.programCorrection} onClose={() => setCorrectionId(null)} onSaved={result => { setCorrectionId(null); setSelectedId(null); setSuccess(result === 'verified' ? 'La formation est déjà correcte. La vérification est enregistrée et la demande est résolue.' : 'La formation et le groupe ont été corrigés. La demande est résolue.'); setReload(value => value + 1); }} />}
     {action && <WorkPage title={actionLabel} busy={busy} onClose={() => setAction(null)}><ReviewedForm busy={busy} error={error} onConfirm={() => { void save(); }} confirmLabel={actionLabel}
       fields={action.kind === 'create' ? [{ label: 'Titre', value: title.trim() }, { label: 'Description', value: description.trim() }, { label: 'Priorité', value: priorities[priority] }, { label: 'Catégorie', value: String(directory.categories.find(category => category.id === categoryId)?.name || 'Non précisée') }] : [{ label: 'Demande', value: String(current?.title || '') }, ...(action.kind === 'transition' ? [{ label: 'État', previous: SUPPORT_STATUS_LABELS[String(current?.status)], value: SUPPORT_STATUS_LABELS[action.target] }] : []), { label: action.kind === 'reply' ? 'Réponse' : 'Compte rendu', value: body.trim() }]}
