@@ -1,3 +1,4 @@
+import { installResponsiveAudit } from './responsive-audit-fixture';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { authenticateFixture, snapshot } from './persistent-fixture';
 import { projectRelationalCampus } from '../../src/services/relationalCampusAdapter';
@@ -216,3 +217,33 @@ test('FormFeedback suit la dernière modale active et revient au parent après f
   await page.evaluate(() => { document.getElementById('feedback-child')!.remove(); document.getElementById('feedback-parent')!.inert = false; });
   await expect(page.locator('#feedback-parent').getByRole('status')).toContainText('Article enregistré et publié sur le site.');
 });
+
+for (const width of [390, 956]) {
+  test(`Candidature : annuler, poursuivre ou abandonner la saisie à ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await installResponsiveAudit(page, 'staff');
+    await page.goto('/site-web/demandes');
+    const open = page.getByRole('button', { name: 'Saisir une candidature' });
+    await open.click();
+    const editor = page.getByRole('dialog', { name: 'Saisir une candidature à ESCEN' });
+    const name = editor.getByRole('textbox', { name: 'Nom', exact: true }).first();
+    const cancel = editor.getByRole('button', { name: 'Annuler', exact: true });
+    const next = editor.getByRole('button', { name: 'Suivant', exact: true });
+    await name.fill('Mensah');
+    await expect(next).toBeVisible();
+    const left = await cancel.boundingBox();
+    const right = await next.boundingBox();
+    expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x);
+    await cancel.click();
+    const prompt = page.getByRole('alertdialog', { name: 'Quitter sans enregistrer ?' });
+    await expect(prompt.getByRole('button', { name: 'Continuer la saisie' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(prompt).toHaveCount(0);
+    await expect(name).toHaveValue('Mensah');
+    await expect(cancel).toBeFocused();
+    await cancel.click();
+    await prompt.getByRole('button', { name: 'Abandonner les modifications' }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(open).toBeFocused();
+  });
+}

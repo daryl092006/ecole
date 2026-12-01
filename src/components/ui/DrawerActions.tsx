@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { isValidElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useDrawer } from './DetailDrawer';
+import { DrawerCloseButton, useDrawer } from './DetailDrawer';
 
 /** Keep native form submission and disabled/hidden states when actions move below the scroller. */
 export default function DrawerActions({ children }: { children: ReactNode }) {
@@ -40,6 +40,8 @@ export default function DrawerActions({ children }: { children: ReactNode }) {
       else button.removeAttribute('form');
     }
   }, [children, target, source.formId, source.hidden]);
-  const content = <div ref={actions} className="drawer-form-actions" hidden={source.hidden}><fieldset className="drawer-actions-fields" disabled={source.disabled}><div className="btn-group">{children}</div></fieldset></div>;
+  const singleSubmit = drawer && source.formId && isValidElement<{ type?: string }>(children)
+    && children.type === 'button' && (children.props.type ?? 'submit') === 'submit';
+  const content = <div ref={actions} className="drawer-form-actions" hidden={source.hidden}><fieldset className="drawer-actions-fields" disabled={source.disabled}><div className="btn-group">{singleSubmit && <DrawerCloseButton className="btn btn-outline">Annuler</DrawerCloseButton>}{children}</div></fieldset></div>;
   return <><span ref={anchor} hidden />{target ? createPortal(content, target) : content}</>;
 }

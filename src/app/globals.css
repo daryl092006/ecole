@@ -6314,3 +6314,16 @@ textarea.input { height: auto !important; min-height: 112px !important; line-hei
   .online-exam-protected-content { display: none !important; }
   .online-exam-print-notice { display: block; }
 }
+
+.drawer-actions-fields > .btn-group { display: flex; flex-flow: row wrap; align-items: center; gap: 12px; }
+.drawer-actions-fields > .btn-group > :is(.btn-primary, .btn-danger):last-child { margin-inline-start: auto; }
+.drawer-discard-dialog {
+  width: min(32rem, calc(100% - 32px)); max-height: calc(100dvh - 32px);
+  margin: auto; padding: 24px; box-sizing: border-box; overflow: auto;
+  border: 1px solid var(--border); border-radius: 16px; background: white; color: var(--text-primary);
+}
+.drawer-discard-dialog::backdrop { background: rgb(15 23 42 / 55%); }
+.drawer-discard-dialog h3 { margin: 0; font-size: 1.2rem; }
+.drawer-discard-dialog p { margin: 10px 0 24px; line-height: 1.5; }
+.drawer-discard-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+.drawer-discard-actions > .btn { min-height: 44px; flex: 1 1 8rem; white-space: normal; }

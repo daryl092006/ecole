@@ -3,6 +3,8 @@ import { useState } from 'react';
 import type { z } from 'zod';
 import PhoneInput from '@/components/ui/PhoneInput';
 import CountrySelect from '@/components/ui/CountrySelect';
+import DrawerActions from '@/components/ui/DrawerActions';
+import { DrawerCloseButton, useDrawer } from '@/components/ui/DetailDrawer';
 import ReviewedForm from '@/components/ui/ReviewedForm';
 import { applicationIntakeSchema } from '@/services/admissionsService';
 import { identitySchema, diplomaSchema, guardianSchema, DOCUMENT_LABELS } from '@/services/websiteService';
@@ -15,6 +17,7 @@ export default function ApplicationIntakeForm({ intakes, initial, busy, error, o
   intakes: WebsiteIntake[]; initial?: AdmissionApplication; busy: boolean; error: string;
   onSave: (data: IntakeInput, files: FormData) => Promise<void>; title?: string;
 }) {
+  const drawer = useDrawer();
   const [step, setStep] = useState(0); const [issue, setIssue] = useState('');
   const [identity, setIdentity] = useState<Record<string, string>>({ nom: '', prenom: '', genre: '', date_naissance: '', lieu_naissance: '', nationalite: '', email: '', tel: '', adresse: '',
     ...Object.fromEntries(Object.entries(initial?.identity || {}).filter(([key]) => ['nom','prenom','genre','date_naissance','lieu_naissance','nationalite','email','tel','tel2','tel3','adresse','nom_jeune_fille','numero_bordereau','moyen_connaissance_id','moyen_connaissance_precision'].includes(key))), ...(initial ? { date_naissance: initial.identity.date_naissance?.slice(0, 10) || '', genre: ['M','Masculin','Homme'].includes(initial.identity.genre) ? 'M' : ['F','Féminin','Femme'].includes(initial.identity.genre) ? 'F' : '' } : {}) });
@@ -63,6 +66,9 @@ export default function ApplicationIntakeForm({ intakes, initial, busy, error, o
       <div className="form-grid">{Object.entries(DOCUMENT_LABELS).map(([key, label]) => <label className="form-group" key={key}>{label}{intake?.required_documents.includes(key) ? ' · demandé pour l’étude' : ''}<input type="file" accept={key === 'photo_identite_file' ? 'image/jpeg,image/png' : 'application/pdf,image/jpeg,image/png'} onChange={event => setFiles(values => ({ ...values, [key]: event.target.files?.[0] || null }))} /><small>PDF, JPEG ou PNG · 5 Mo maximum</small></label>)}</div>
       <label className="candidate-consent"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />Je certifie l’exactitude des informations fournies et j’accepte leur utilisation pour traiter ma candidature.</label>
     </section>
-    <div className="btn-group candidate-form-actions">{step > 0 && <button type="button" className="btn btn-outline" onClick={() => { setIssue(''); setStep(value => value - 1); }}>Précédent</button>}{step < 2 ? <button type="button" className="btn btn-primary" onClick={next}>Suivant</button> : <button type="submit" className="btn btn-primary">Vérifier avant l’envoi</button>}</div>
+    <DrawerActions>
+      {drawer && <DrawerCloseButton className="btn btn-outline">Annuler</DrawerCloseButton>}
+      {step > 0 && <button type="button" className="btn btn-outline" onClick={() => { setIssue(''); setStep(value => value - 1); }}>Précédent</button>}{step < 2 ? <button type="button" className="btn btn-primary" onClick={next}>Suivant</button> : <button type="submit" className="btn btn-primary">Vérifier avant l’envoi</button>}
+    </DrawerActions>
   </ReviewedForm>;
 }
