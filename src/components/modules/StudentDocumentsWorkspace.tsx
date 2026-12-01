@@ -66,7 +66,16 @@ export default function StudentDocumentsWorkspace({ studentMatricule }: { studen
       })
     );
   };
-  const documents = directory.documents.filter(row => students.some(student => student.id === row.student_id) && `${row.filename} ${studentName(row.student_id)}`.toLocaleLowerCase('fr').includes(filter.toLocaleLowerCase('fr')));
+  const studentsById = new Map(students.map(student => [student.id, student]));
+  const typeNames = new Map(directory.types.map(type => [type.id, type.name]));
+  const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
+  const words = normalize(filter).trim().split(/\s+/);
+  const documents = directory.documents.filter(row => {
+    const student = studentsById.get(String(row.student_id));
+    if (!student) return false;
+    const text = normalize([row.filename, student.name, student.matricule, typeNames.get(String(row.document_type_id))].join(' '));
+    return words.every(word => text.includes(word));
+  });
   const label = action?.kind === 'upload' ? action.previous ? 'Enregistrer la nouvelle version' : 'Déposer la pièce' : 'Confirmer la vérification';
   async function save() {
     if (!directory || !action || busy) return; setBusy(true); setError('');
@@ -183,10 +192,12 @@ export default function StudentDocumentsWorkspace({ studentMatricule }: { studen
           <section className="card">
             <label className="form-group">
               Rechercher une pièce
-              <input className="input" type="search" value={filter} onChange={event => setFilter(event.target.value)} />
+              <input className="input" type="search" placeholder="Fichier, type de pièce, nom ou matricule…" value={filter} onChange={event => setFilter(event.target.value)} />
             </label>
           </section>
+          {filter && <button className="btn btn-outline" onClick={() => setFilter('')}>Effacer la recherche</button>}
         </ListFilters>
+        {!documents.length && <p role="status" className="cell-sub">{filter.trim() ? 'Aucune pièce ne correspond à cette recherche.' : 'Aucune pièce déposée pour les dossiers consultés.'}</p>}
         {documents.map(row => (
           <section className="card publication-card" key={row.id}>
             <div className="card-header">

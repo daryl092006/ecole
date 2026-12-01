@@ -76,9 +76,10 @@ for (const width of [390, 1440]) test(`Pièces : dépôt confirmé, conformité 
     await page.setViewportSize({ width, height: 960 }); await authenticateFixture(page);
     await page.route('**/api/**', async route => { const r = route.request(); const bytes = r.postDataBuffer(); const response = await local.dispatch(new Request(r.url(), { method: r.method(), headers: r.headers(), ...(bytes ? { body: new Uint8Array(bytes) } : {}) })); await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() }); });
     await page.goto('/etudiants/cartes');
-    async function selectIT() { await page.getByLabel('Mon compte et mon rôle').click(); await page.getByLabel('Rôle autorisé', { exact: true }).selectOption(ROLES.IT); if (await page.locator('.account-control').getAttribute('open') !== null) await page.getByLabel('Mon compte et mon rôle').click(); }
+    async function selectIT() { await page.getByLabel('Mon compte et mon rôle').click(); await page.getByLabel('Changer de rôle actif', { exact: true }).selectOption(ROLES.IT); if (await page.locator('.account-control').getAttribute('open') !== null) await page.getByLabel('Mon compte et mon rôle').click(); }
     await selectIT();
-    await page.getByRole('button', { name: 'Ajouter une pièce', exact: true }).click();
+    await page.getByRole('button', { name: /Ajouter une pièce/ }).click();
+    await page.getByRole('combobox', { name: 'Type de pièce' }).selectOption(local.type.id);
     await page.getByLabel('Fichier PDF, JPEG ou PNG (5 Mo maximum)').setInputFiles({ name: 'identite.pdf', mimeType: 'application/pdf', buffer: pdf });
     await page.getByRole('button', { name: 'Vérifier les informations' }).click();
     expect(local.files.size).toBe(0);
@@ -97,6 +98,12 @@ for (const width of [390, 1440]) test(`Pièces : dépôt confirmé, conformité 
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(page.getByText('Ancienne version', { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'identite-corrigee.pdf' })).toBeVisible();
+    const search = page.getByRole('searchbox', { name: 'Rechercher une pièce' });
+    await search.fill('corrigee   identité');
+    await expect(page.getByRole('heading', { name: 'identite-corrigee.pdf' })).toBeVisible();
+    await search.fill('introuvable');
+    await expect(page.getByRole('status').filter({ hasText: 'Aucune pièce ne correspond' })).toBeVisible();
+    await page.getByRole('button', { name: 'Effacer la recherche' }).click();
     await page.screenshot({ path: `tmp/screenshots/student-documents-${width}.png`, fullPage: true });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   } finally { await local.close(); }
