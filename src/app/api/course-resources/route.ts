@@ -1,3 +1,4 @@
+import { scheduleCalendarRefresh } from '@/server/scheduleCalendarRefresh';
 import { teacherMicrosoftEmail } from '@/server/teacherMicrosoftIdentity';
 import { z } from 'zod';
 import { requireAccount, requirePermission, RequestError, errorResponse } from '@/server/auth';
@@ -724,6 +725,7 @@ export async function POST(request: Request) {
         p_changes: changes,
       });
       if (saved.error) throw new RequestError(409, 'Mise à jour de la séance en ligne refusée.');
+      if (body.action === 'generate_meeting_link') scheduleCalendarRefresh();
       return Response.json({ ok: true, revision: saved.data });
     }
 
@@ -799,6 +801,7 @@ export async function POST(request: Request) {
         if (message.includes('Séance hors du semestre')) throw new RequestError(422, 'La séance doit être comprise dans le semestre de la matière.');
         throw new RequestError(503, 'La séance n’a pas pu être enregistrée.');
       }
+      scheduleCalendarRefresh();
       return Response.json({ ok: true, id: newSessionId, meetingUrl, revision: saved.data }, { status: 201 });
     }
 

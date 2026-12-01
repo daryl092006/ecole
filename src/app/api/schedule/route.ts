@@ -1,3 +1,4 @@
+import { scheduleCalendarRefresh } from '@/server/scheduleCalendarRefresh';
 import { teacherMicrosoftEmail } from '@/server/teacherMicrosoftIdentity';
 import { emailExistingTeacherAccess } from '@/server/existingTeacherAccessEmail';
 import { teacherPersonalEmailSchema } from '@/services/teacherIdentityService';
@@ -389,6 +390,7 @@ export async function POST(request: Request) {
       for (const update of contactUpdates) {
         await emailExistingTeacherAccess(data.client, data.snapshot, update.person, update.teacherId, update.email, data.context.accountId);
       }
+      if (body.mode === 'EN_LIGNE') scheduleCalendarRefresh();
       return Response.json({ id, count: slotList.length, revision: currentRevision }, { status: 201, headers: { 'Cache-Control': 'no-store' } });
     } else if (body.action === 'block_period') {
       if (!canBlockSite(data.context, data.year.selectedYearId, body.siteId)
@@ -566,6 +568,7 @@ export async function POST(request: Request) {
         changes.unshift({ table: 'sessions', operation: 'update', record: patch });
         const saved = await data.client.rpc('escen_backend_transaction', { p_actor_id: data.context.accountId, p_expected_revision: body.revision, p_changes: changes });
         if (saved.error) throw new RequestError(409, scheduleDatabaseError(saved.error));
+        if (body.action === 'generate_online_link') scheduleCalendarRefresh();
         return Response.json({ id, count: changes.length, revision: saved.data }, { status: 200, headers: { 'Cache-Control': 'no-store' } });
       }
       if (current?.shared) {
@@ -589,6 +592,7 @@ export async function POST(request: Request) {
         for (const update of contactUpdates) {
           await emailExistingTeacherAccess(data.client, data.snapshot, update.person, update.teacherId, update.email, data.context.accountId);
         }
+        if (current.mode === 'EN_LIGNE') scheduleCalendarRefresh();
         return Response.json({ id: current.id, count: 1, revision: saved.data }, { headers: { 'Cache-Control': 'no-store' } });
       }
       const original = current ? rows('sessions').find(session => session.id === current.id)! : undefined;
@@ -645,6 +649,7 @@ export async function POST(request: Request) {
     for (const update of contactUpdates) {
       await emailExistingTeacherAccess(data.client, data.snapshot, update.person, update.teacherId, update.email, data.context.accountId);
     }
+    if (changes.some(change => change.table === 'sessions' && (change.record.mode === 'EN_LIGNE' || data.directory.sessions.some(session => session.id === change.record.id && session.mode === 'EN_LIGNE')))) scheduleCalendarRefresh();
     const createdRecord = changes.some(change => change.operation === 'insert');
     return Response.json({ id, count: changes.length, revision: saved.data }, { status: createdRecord ? 201 : 200, headers: { 'Cache-Control': 'no-store' } });
   } catch (error) { return errorResponse(error instanceof TeamsIntegrationError ? new RequestError(503, error.message) : error); }
