@@ -10,9 +10,11 @@ import type { ManagedSession, ScheduleCommand, ScheduleDirectory, SessionMode } 
 import ConnectedDomainWorkspace from '../ConnectedDomainWorkspace';
 import LoadingState from '@/components/ui/LoadingState';
 import ErrorState from '@/components/ui/ErrorState';
+import SessionAccessAction, { useSessionClock } from '@/components/ui/SessionAccessAction';
 import ScheduleCalendar from '@/components/ui/ScheduleCalendar';
 import ScheduleDatePicker from '@/components/ui/ScheduleDatePicker';
 import ScheduleGroupFilter from '@/components/ui/ScheduleGroupFilter';
+import SecondaryDetails from '@/components/ui/SecondaryDetails';
 import WorkPage from '@/components/ui/WorkPage';
 import ReviewedForm, { type ReviewField } from '@/components/ui/ReviewedForm';
 import DrawerActions from '@/components/ui/DrawerActions';
@@ -75,6 +77,7 @@ function ScheduleManager() {
   const [directory, setDirectory] = useState<ScheduleDirectory | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState(''), [success, setSuccess] = useState('');
   const [reload, setReload] = useState(0), [detail, setDetail] = useState<ManagedSession | null>(null);
+  const sessionNow = useSessionClock(detail?.endsAt);
   const [operation, setOperation] = useState<Operation | null>(null), [form, setForm] = useState(blank);
   const [saving, setSaving] = useState(false), [saveError, setSaveError] = useState('');
   const [contactDraft, setContactDraft] = useState({ teacherId: '', email: '' });
@@ -337,14 +340,38 @@ function ScheduleManager() {
       }))}
       onSelect={id => setDetail(directory.sessions.find(session => session.id === id) || null)}
     />
-    {sessions.some(session => ['ANNULE', 'REPORTE'].includes(session.status)) && <section className="card"><h2>Séances annulées ou reportées</h2>{sessions.filter(session => ['ANNULE', 'REPORTE'].includes(session.status)).map(session => <p key={session.id}><button className="btn btn-outline" onClick={() => setDetail(session)}>{displayTime(session.startsAt)} · {sessionGroupNames(session)} · {session.status}</button></p>)}</section>}
-    <section className="card"><h2>Périodes bloquées ({directory.blockedPeriods.length})</h2>{directory.blockedPeriods.map(period => <p key={period.id}><strong>{period.name}</strong> · {displayTime(period.startsAt)} → {displayTime(period.endsAt)} · {period.reason || 'Motif historique non renseigné'}</p>)}{!directory.blockedPeriods.length && <p>Aucune période bloquée.</p>}</section>
+    {(() => {
+      const cancelled = sessions.filter(session => ['ANNULE', 'REPORTE'].includes(session.status));
+      if (!cancelled.length) return null;
+      return (
+        <SecondaryDetails title={`Séances annulées ou reportées (${cancelled.length})`}>
+          <div className="schedule-secondary-list">
+            {cancelled.map(session => (
+              <button key={session.id} type="button" className="btn btn-sm btn-outline" onClick={() => setDetail(session)}>
+                {displayTime(session.startsAt)} · {componentName(session.assignmentId)} · {sessionGroupNames(session)} · {session.status === 'ANNULE' ? 'Annulé' : 'Reporté'}
+              </button>
+            ))}
+          </div>
+        </SecondaryDetails>
+      );
+    })()}
+    <SecondaryDetails title={`Périodes bloquées (${directory.blockedPeriods.length})`}>
+      {directory.blockedPeriods.length ? (
+        <div className="schedule-secondary-list">
+          {directory.blockedPeriods.map(period => (
+            <p key={period.id}><strong>{period.name}</strong> · {displayTime(period.startsAt)} → {displayTime(period.endsAt)} · {period.reason || 'Motif non renseigné'}</p>
+          ))}
+        </div>
+      ) : (
+        <p className="cell-sub">Aucune période bloquée.</p>
+      )}
+    </SecondaryDetails>
     {detail && (() => {
-      const nowMs = Date.now();
+      const nowMs = sessionNow;
       const startMs = Date.parse(detail.startsAt);
       const endMs = Date.parse(detail.endsAt);
       const isCancelledOrPostponed = ['ANNULE', 'REPORTE'].includes(detail.status);
-      const isPast = !isCancelledOrPostponed && (detail.status === 'TERMINE' || (Number.isFinite(endMs) && endMs < nowMs));
+      const isPast = !isCancelledOrPostponed && (detail.status === 'TERMINE' || (Number.isFinite(endMs) && endMs <= nowMs));
       const isOngoing = !isCancelledOrPostponed && !isPast && (detail.status === 'EN_COURS' || (Number.isFinite(startMs) && Number.isFinite(endMs) && startMs <= nowMs && endMs >= nowMs));
       const statusLabel = detail.status === 'ANNULE' ? 'Annulé' : detail.status === 'REPORTE' ? 'Reporté' : isPast ? 'Terminé' : isOngoing ? 'En cours' : 'Planifié';
       const statusPill = isCancelledOrPostponed ? 'pill-warning' : isPast ? 'pill-success' : isOngoing ? 'pill-info' : 'pill-default';
@@ -373,23 +400,9 @@ function ScheduleManager() {
                   </strong> · heure de Lomé
                 </p>
               </div>
-              {detail.mode === 'EN_LIGNE' && !isCancelledOrPostponed && (
-                <div className="session-detail-cta">
-                  {!isPast && (detail.meetingUrl ? (
-                    <a href={detail.meetingUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary">
-                      Rejoindre le cours Teams
-                    </a>
-                  ) : (
-                    <span className="cell-sub">Lien non encore généré</span>
-                  ))}
-                  {detail.recordingUrl ? (
-                    <button type="button" onClick={openRecording} className={isPast ? 'btn btn-primary' : 'btn btn-outline'}>
-                      Accéder à l’enregistrement
-                    </button>
-                  ) : isPast ? (
-                    <span className="cell-sub">Aucun enregistrement publié</span>
-                  ) : null}
-                </div>
+              {detail.mode === 'EN_LIGNE' && (
+                <SessionAccessAction past={isPast} status={detail.status} meetingUrl={detail.meetingUrl}
+                  hasRecording={Boolean(detail.recordingUrl)} onPlayback={openRecording} />
               )}
             </div>
 

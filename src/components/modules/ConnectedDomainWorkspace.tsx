@@ -4,6 +4,7 @@ import StudentDossierPicker from './StudentDossierPicker';
 import StudentRecordDialog from './StudentRecordDialog';
 import FinancialSituationPanel from './FinancialSituationPanel';
 import IconButton from '@/components/ui/IconButton';
+import SessionAccessAction, { useSessionClock } from '@/components/ui/SessionAccessAction';
 import ScheduleCalendar from '@/components/ui/ScheduleCalendar';
 import ScheduleGroupFilter from '@/components/ui/ScheduleGroupFilter';
 import Link from 'next/link';
@@ -43,6 +44,7 @@ export default function ConnectedDomainWorkspace({ section, studentMatricule, on
   const source = canonical || hasCurrent || !hasArchives ? 'current' : 'archives';
   const [collection, setCollection] = useState(definition.collections[0]?.table || '');
   const [query, setQuery] = useState(''); const [offset, setOffset] = useState(0); const [selected, setSelected] = useState<DatabaseRow | null>(null); const [exported, setExported] = useState(false);
+  const sessionNow = useSessionClock(String(selected?.ends_at || ''));
   const [start, setStart] = useState(''); const [end, setEnd] = useState('');
   const [scheduleGroupSelection, setScheduleGroupSelection] = useState({ yearId: '', groupId: '' });
   const contextual = !!studentMatricule || ['acad_grades', 'acad_jury', 'stud_cards'].includes(section);
@@ -391,12 +393,12 @@ export default function ConnectedDomainWorkspace({ section, studentMatricule, on
         const timeRange = startDate && endDate && !Number.isNaN(startDate.getTime()) && !Number.isNaN(endDate.getTime())
           ? `${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lome' }).format(startDate)} – ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lome' }).format(endDate)}`
           : '';
-        const nowMs = Date.now();
+        const nowMs = sessionNow;
         const startMs = startDate ? startDate.getTime() : Number.NaN;
         const endMs = endDate ? endDate.getTime() : Number.NaN;
         const rawStatus = String(selected.status || '');
         const isCancelledOrPostponed = ['ANNULE', 'REPORTE'].includes(rawStatus);
-        const isPast = !isCancelledOrPostponed && (rawStatus === 'TERMINE' || (Number.isFinite(endMs) && endMs < nowMs));
+        const isPast = !isCancelledOrPostponed && (rawStatus === 'TERMINE' || (Number.isFinite(endMs) && endMs <= nowMs));
         const isOngoing = !isCancelledOrPostponed && !isPast && (rawStatus === 'EN_COURS' || (Number.isFinite(startMs) && Number.isFinite(endMs) && startMs <= nowMs && endMs >= nowMs));
         const statusText = rawStatus === 'ANNULE' ? 'Annulé' : rawStatus === 'REPORTE' ? 'Reporté' : isPast ? 'Terminé' : isOngoing ? 'En cours' : 'Planifié';
         const statusPill = isCancelledOrPostponed ? 'pill-warning' : isPast ? 'pill-success' : isOngoing ? 'pill-info' : 'pill-default';
@@ -416,30 +418,8 @@ export default function ConnectedDomainWorkspace({ section, studentMatricule, on
                     </p>
                   )}
                 </div>
-                {isOnline && !isCancelledOrPostponed && (
-                  <div className="session-detail-cta">
-                    {!isPast && (selectedMeetingUrl ? (
-                      <a href={selectedMeetingUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary">
-                        Rejoindre le cours Teams
-                      </a>
-                    ) : (
-                      <span className="cell-sub">Lien non encore généré</span>
-                    ))}
-                    {Boolean(selected.recording_url) ? (
-                      <a
-                        href={String(selected.recording_url)}
-                        onClick={event => { event.preventDefault(); void playSessionRecording(selected); }}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={isPast ? 'btn btn-primary' : 'btn btn-outline'}
-                      >
-                        Accéder à l’enregistrement
-                      </a>
-                    ) : isPast ? (
-                      <span className="cell-sub">Aucun enregistrement publié</span>
-                    ) : null}
-                  </div>
-                )}
+                <SessionAccessAction past={isPast} status={String(selected.status || '')}
+                  meetingUrl={selectedMeetingUrl} hasRecording={Boolean(selected.recording_url)} onPlayback={() => void playSessionRecording(selected)} />
               </div>
               <dl className="session-detail-meta">
                 <div>

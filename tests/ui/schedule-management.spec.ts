@@ -600,3 +600,18 @@ test('Cours commun : saisie directe de l’e-mail personnel de l’enseignant et
   await expect(dialog).not.toBeVisible();
   expect(fixture.snapshot.tables.people[0].email).toBe('mikibankolani@gmail.com');
 });
+
+test('Fiche de gestion : rejoindre en salle puis consulter le replay à la fin de la séance', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-10-20T09:59:00Z') });
+  const fixture = await connectedSchedule(page);
+  const meeting = 'https://teams.microsoft.com/l/meetup-join/planning';
+  Object.assign(fixture.snapshot.tables.sessions[0], { meeting_url: meeting, recording_url: 'https://video.example.test/cours' });
+  await page.goto('/academique/emploi-du-temps');
+  await page.getByRole('button', { name: /^Séance / }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('link', { name: 'Rejoindre', exact: true })).toHaveAttribute('href', meeting);
+  await expect(dialog.getByRole('button', { name: 'Voir l’enregistrement' })).toHaveCount(0);
+  await page.clock.fastForward('01:00');
+  await expect(dialog.getByRole('link', { name: 'Rejoindre' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Voir l’enregistrement' })).toBeEnabled();
+});
