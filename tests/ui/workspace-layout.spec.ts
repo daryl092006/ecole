@@ -104,3 +104,27 @@ for (const width of [479, 481, 600, 767, 769, 956, 1023, 1025, 1280, 1920]) {
     }
   });
 }
+
+for (const width of [390, 956, 1440]) {
+  test(`Planning : hiérarchie des actions et filtre du calendrier à ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await installResponsiveAudit(page, 'staff');
+    await page.goto('/academique/emploi-du-temps');
+    const header = page.locator('.workspace-page-header');
+    const primary = header.getByRole('button', { name: 'Programmer un cours', exact: true });
+    const more = header.locator('summary', { hasText: 'Autres actions' });
+    const sharedCourse = header.getByRole('button', { name: 'Programmer un cours commun' });
+    await expect(primary).toBeVisible();
+    await expect(sharedCourse).toBeHidden();
+    const primaryBox = await primary.boundingBox();
+    const moreBox = await more.boundingBox();
+    expect(moreBox!.x + moreBox!.width).toBeLessThanOrEqual(primaryBox!.x + 1);
+    await more.focus();
+    await page.keyboard.press('Enter');
+    await expect(sharedCourse).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sharedCourse).toBeHidden();
+    await expect(more).toBeFocused();
+    await expect(page.locator('section.card').filter({ has: page.locator('.timetable-toolbar') }).getByRole('combobox', { name: 'Groupe', exact: true })).toBeVisible();
+  });
+}

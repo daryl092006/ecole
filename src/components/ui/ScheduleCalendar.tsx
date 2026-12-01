@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import SecondaryDetails from './SecondaryDetails';
 
 export interface CalendarSession {
@@ -42,7 +42,9 @@ export default function ScheduleCalendar({
   sessions,
   onSelect,
   period,
+  filter,
 }: {
+  filter?: ReactNode;
   sessions: CalendarSession[];
   onSelect: (id: string) => void;
   period?: { id: string; starts_on: string; ends_on: string };
@@ -101,8 +103,9 @@ export default function ScheduleCalendar({
 
   if (!validPeriod) {
     return (
-      <section className="card" role="alert">
-        Les dates de cette année doivent être renseignées pour afficher son calendrier.
+      <section className="card">
+        {filter}
+        <p role="alert">Les dates de cette année doivent être renseignées pour afficher son calendrier.</p>
       </section>
     );
   }
@@ -209,7 +212,7 @@ export default function ScheduleCalendar({
 
   return (
     <section className="card">
-      {/* TOOLBAR */}
+      {filter && <div className="calendar-filter-bar">{filter}</div>}
       <div className="timetable-toolbar">
         <div className="timetable-nav-controls">
           {viewMode === 'week' ? (

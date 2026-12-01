@@ -314,7 +314,7 @@ for (const readOnly of [false, true]) for (const width of [390, 1440]) test(`Pla
   await expect(page.locator('.timetable-card:visible')).toHaveCount(1);
   await page.screenshot({ path: `tmp/screenshots/annual-offerings/${width}/emploi-du-temps-groupe-${readOnly ? 'consultation' : 'gestion'}.png` });
   await group.selectOption(id.otherGroup);
-  await expect(page.locator('.timetable-card:visible')).toHaveCount(readOnly ? 2 : 1);
+  await expect(page.locator('.timetable-card:visible')).toHaveCount(1);
   if (!readOnly) {
     await expect(page.getByText('Séances annulées ou reportées', { exact: true })).toBeVisible();
     await group.selectOption(id.otherSiteGroup);
@@ -324,7 +324,7 @@ for (const readOnly of [false, true]) for (const width of [390, 1440]) test(`Pla
   }
   await page.getByRole('button', { name: 'Afficher tous les groupes', exact: true }).click();
   await expect(group).toHaveValue('');
-  await expect(page.locator('.timetable-card:visible')).toHaveCount(readOnly ? 3 : 2);
+  await expect(page.locator('.timetable-card:visible')).toHaveCount(2);
   expect(fixture.transactions).toEqual([]);
 });
 
@@ -385,6 +385,7 @@ for (const width of [360, 390, 1440]) test(`Séance : créer, modifier, déplace
 test('Période bloquée : périmètre, motif et récapitulatif à 390px', async ({ page }) => {
   const fixture = await connectedSchedule(page);
   await page.goto('/academique/emploi-du-temps');
+  await page.getByText('Autres actions', { exact: true }).click();
   await page.getByRole('button', { name: 'Bloquer une période', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Bloquer une période', exact: true });
   await dialog.getByRole('textbox', { name: 'Intitulé', exact: true }).fill('Fermeture exceptionnelle');
@@ -496,6 +497,7 @@ test('Cours commun : sélectionner plusieurs groupes par cases à cocher et conf
   await page.setViewportSize({ width: 1440, height: 900 });
   const fixture = await connectedSchedule(page);
   await page.goto('/academique/emploi-du-temps');
+  await page.getByText('Autres actions', { exact: true }).click();
   await page.getByRole('button', { name: 'Programmer un cours commun', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Nouveau cours commun', exact: true });
   await expect(dialog).toBeVisible();
@@ -524,6 +526,7 @@ for (const width of [390, 1440]) test(`Cours commun en ligne : confirmation sans
   await page.setViewportSize({ width, height: 950 });
   const fixture = await connectedSchedule(page);
   await page.goto('/academique/emploi-du-temps');
+  await page.getByText('Autres actions', { exact: true }).click();
   await page.getByRole('button', { name: 'Programmer un cours commun', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Nouveau cours commun', exact: true });
   await dialog.getByRole('checkbox', { name: 'Groupe 1', exact: true }).check();
@@ -563,6 +566,7 @@ test('Cours commun : saisie directe de l’e-mail personnel de l’enseignant et
   Object.assign(year, { starts_on: '2026-10-01', ends_on: '2027-07-01' });
 
   await page.goto('/academique/emploi-du-temps');
+  await page.getByText('Autres actions', { exact: true }).click();
   await page.getByRole('button', { name: 'Programmer un cours commun', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Nouveau cours commun', exact: true });
   await dialog.getByRole('checkbox', { name: 'Groupe 1', exact: true }).check();
