@@ -774,7 +774,16 @@ export async function POST(request: Request) {
         p_expected_revision: body.revision,
         p_changes: changes,
       });
-      if (saved.error) throw new RequestError(409, 'Création de la séance en ligne refusée (vérifiez les dates d’affectation ou d’éventuels chevauchements).');
+      if (saved.error) {
+        const { code, message } = saved.error;
+        if (code === '23P01' && message.includes('session_teacher_conflict')) throw new RequestError(409, 'L’enseignant a déjà un cours sur ce créneau.');
+        if (code === '23P01' && /session_(participant_)?group_conflict/.test(message)) throw new RequestError(409, 'Le groupe a déjà un cours sur ce créneau.');
+        if (code === '23P01') throw new RequestError(409, 'Une autre séance occupe déjà ce créneau. Choisissez un autre horaire.');
+        if (code === 'PT409' || code === '40001') throw new RequestError(409, 'Le planning a changé. Actualisez les cours avant de réessayer.');
+        if (message.includes('Séance hors de l’affectation')) throw new RequestError(422, 'La séance doit être comprise dans les dates d’affectation de l’enseignant.');
+        if (message.includes('Séance hors du semestre')) throw new RequestError(422, 'La séance doit être comprise dans le semestre de la matière.');
+        throw new RequestError(503, 'La séance n’a pas pu être enregistrée.');
+      }
       return Response.json({ ok: true, id: newSessionId, meetingUrl, revision: saved.data }, { status: 201 });
     }
 

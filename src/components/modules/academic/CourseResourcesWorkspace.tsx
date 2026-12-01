@@ -103,6 +103,7 @@ export default function CourseResourcesWorkspace() {
   const [directory, setDirectory] = useState<CourseResourcesDirectory | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [downloadError, setDownloadError] = useState('');
   const [reload, setReload] = useState(0);
   const [view, setView] = useState<ActiveView>('courses');
   const [groupFilter, setGroupFilter] = useState('');
@@ -259,13 +260,12 @@ export default function CourseResourcesWorkspace() {
   };
 
   const handleOpenResource = async (res: CourseResourceItem) => {
+    setDownloadError('');
     if (res.kind === 'ENREGISTREMENT') {
-      const playbackKey = res.sessionId || res.id;
+      const playbackKey = res.id;
       setPlayback({ sessionId: playbackKey, title: res.title || `Enregistrement · ${res.subjectName}`, url: null, inline: false, error: '' });
       try {
-        const endpoint = res.sessionId
-          ? `/api/course-resources?playbackSessionId=${encodeURIComponent(res.sessionId)}`
-          : `/api/course-resources?downloadId=${encodeURIComponent(res.id)}`;
+        const endpoint = `/api/course-resources?downloadId=${encodeURIComponent(res.id)}`;
         const result = await apiFetch<{ url: string; inline?: boolean }>(activeRole, endpoint);
         setPlayback(current => current?.sessionId === playbackKey ? { ...current, url: result.url, inline: Boolean(result.inline) } : current);
       } catch (cause) {
@@ -276,12 +276,12 @@ export default function CourseResourcesWorkspace() {
     try {
       if (res.hasStorageFile) {
         const { url } = await apiFetch<{ url: string }>(activeRole, `/api/course-resources?downloadId=${encodeURIComponent(res.id)}`);
-        window.open(url, '_blank', 'noopener,noreferrer');
+        window.location.assign(url);
       } else if (res.resourceUrl) {
         window.open(res.resourceUrl, '_blank', 'noopener,noreferrer');
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Téléchargement impossible.');
+      setDownloadError(`${res.title} · ${cause instanceof Error ? cause.message : 'Téléchargement impossible.'}`);
     }
   };
 
@@ -316,6 +316,7 @@ export default function CourseResourcesWorkspace() {
         )}
       </PageHeader>
 
+      {downloadError && view === 'resources' && <p role="alert">{downloadError}</p>}
       {success && <p className="attendance-success" role="status">{success}</p>}
 
       <section className="card card-full">

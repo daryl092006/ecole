@@ -44,17 +44,34 @@ for (const role of [ROLES.STUD, ROLES.DEL]) for (const width of [390, 1440]) tes
     { ...common, id: uuid(800), meetingUrl: joinUrl, recordingUrl: replayUrl },
     { ...common, id: uuid(801), subjectName: 'Cours sans lien', meetingUrl: null, recordingUrl: null },
   ] };
+  const resource = {
+    ...common, sessionId: uuid(800), academicYearId: securityIds.year, subjectCode: 'FIN',
+    sessionLabel: null, description: null, resourceUrl: null, fileName: null, mimeType: null,
+    byteSize: null, uploadedByName: 'Enseignant', createdAt: common.startsAt,
+  };
+  directory.resources = [
+    { ...resource, id: uuid(810), title: 'Extrait du cours', kind: 'ENREGISTREMENT', hasStorageFile: false },
+    { ...resource, id: uuid(811), title: 'Fiche de révision', kind: 'SUPPORT', hasStorageFile: true },
+  ];
   if (role === ROLES.DEL) directory.courses = [{ assignmentId: common.assignmentId, offeringId: common.offeringId, offeringLabel: 'Master 2 FD', groupId: common.groupId, groupName: common.groupName, componentId: common.componentId, subjectCode: 'FIN', subjectName: common.subjectName, semesterName: 'Semestre 1', credits: 3, teacherId: securityIds.teacher, teacherName: common.teacherName, teacherEmail: null, validFrom: '2026-01-01', validUntil: null, totalSessions: 2, onlineSessions: 2, resourcesCount: 0, recordingsCount: 1 }];
   await page.route('**/api/course-resources*', route => route.fulfill({ json: directory }));
   await page.route('**/api/course-resources?playbackSessionId=*', route => route.fulfill({ json: { url: 'https://video.example.test/temporary-replay.mp4', inline: true } }));
   await page.route('https://video.example.test/**', route => route.fulfill({ status: 200, contentType: 'video/mp4', body: '' }));
+  await page.route('**/api/course-resources?downloadId=' + uuid(810), route => route.fulfill({ json: { url: replayUrl } }));
+  await page.route('**/api/course-resources?downloadId=' + uuid(811), route => route.fulfill({ status: 404, json: { error: 'Document indisponible' } }));
   await page.goto('/academique/supports');
+  await page.getByRole('button', { name: /Supports & Documents/ }).click();
+  await page.getByRole('button', { name: 'Télécharger', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Fiche de révision · Document indisponible' })).toBeVisible();
+  await page.getByRole('button', { name: 'Voir l’enregistrement' }).click();
+  await expect(page.getByRole('dialog').getByRole('link', { name: 'Ouvrir l’enregistrement' })).toHaveAttribute('href', replayUrl);
+  await page.getByRole('dialog').getByRole('button', { name: 'Fermer le détail', exact: true }).click();
   await page.getByRole('button', { name: /Séances en ligne/ }).click();
   await expect(page.getByRole('link', { name: 'Rejoindre Teams', exact: true })).toHaveAttribute('href', joinUrl);
-  await expect(page.getByRole('link', { name: 'Voir le replay', exact: true })).toHaveAttribute('href', replayUrl);
+  await expect(page.getByRole('button', { name: 'Voir le replay', exact: true })).toBeVisible();
   await expect(page.getByText('Lien non généré', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Créer lien Teams|Associer replay|Programmer un cours/ })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Voir le replay', exact: true }).click();
+  await page.getByRole('button', { name: 'Voir le replay', exact: true }).click();
   await expect(page.getByRole('dialog').locator('video')).toHaveAttribute('src', 'https://video.example.test/temporary-replay.mp4');
   if (role === ROLES.DEL) {
     await page.getByRole('dialog').getByRole('button', { name: 'Fermer le détail', exact: true }).click();
