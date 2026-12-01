@@ -413,7 +413,7 @@ function ScheduleManager() {
             {detail.exam && <section className="card"><h2>{detail.exam.name}</h2><p>Accès (Lomé) : {displayTime(detail.exam.opensAt)} → {displayTime(detail.exam.closesAt)}</p>{(detail.exam.hasCopies || detail.exam.hasResults) && <p className="restricted-box">Cette épreuve possède une copie ou un résultat : ses horaires ne peuvent plus être déplacés.</p>}</section>}
             {detail.hasAttendance && <p className="restricted-box">Séance déjà émargée : ses horaires, son affectation et son annulation sont protégés.</p>}
 
-            {directory.canUpdate && detail.canUpdate && !isCancelledOrPostponed && (
+            {directory.canUpdate && detail.canUpdate && !isCancelledOrPostponed && (!isPast || detail.mode === 'EN_LIGNE') && (
               <div className="session-detail-actions">
                 {!isPast && !detail.shared && !detail.exam && portal.perms.permissions.includes('evaluation.create') && (
                   <button
@@ -437,10 +437,10 @@ function ScheduleManager() {
                     {detail.recordingUrl ? 'Modifier l’enregistrement' : 'Ajouter l’enregistrement'}
                   </button>
                 )}
-                {!detail.shared && <button className="btn btn-outline" onClick={() => open('update_session', detail)}>Modifier</button>}
+                {!isPast && !detail.shared && <button className="btn btn-outline" onClick={() => open('update_session', detail)}>Modifier</button>}
                 {!isPast && !detail.hasAttendance && <button className="btn btn-outline" onClick={() => open('move_session', detail)}>Déplacer</button>}
-                <button className="btn btn-outline" onClick={() => open('replace_teacher', detail)}>Remplacer l’enseignant</button>
-                {!detail.hasAttendance && <button className="btn btn-danger" onClick={() => open('cancel_session', detail)}>Annuler la séance</button>}
+                {!isPast && <button className="btn btn-outline" onClick={() => open('replace_teacher', detail)}>Remplacer l’enseignant</button>}
+                {!isPast && !detail.hasAttendance && <button className="btn btn-danger" onClick={() => open('cancel_session', detail)}>Annuler la séance</button>}
               </div>
             )}
           </div>
