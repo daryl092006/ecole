@@ -1,5 +1,6 @@
 'use client';
 import PageHeader from '@/components/ui/PageHeader';
+import DataPanel from '@/components/ui/DataPanel';
 import SecondaryDetails from '@/components/ui/SecondaryDetails';
 import DrawerActions from '@/components/ui/DrawerActions';
 import { useEffect, useState } from 'react';
@@ -29,6 +30,7 @@ export default function ComplaintsPanel() {
   const [loadError, setLoadError] = useState('');
   const [retry, setRetry] = useState(0);
   const [filter, setFilter] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<TransitionAction | null>(null);
   const [gradeId, setGradeId] = useState('');
@@ -169,63 +171,105 @@ export default function ComplaintsPanel() {
         ))}
       </section>
     )}
-    {loadError ? <section className="card" role="alert"><p>{loadError}</p><button className="btn btn-outline" onClick={() => setRetry(value => value + 1)}>Réessayer</button></section> : !directory ? <LoadingState label="Chargement des réclamations…" /> : <section className="card card-full">
-      <div className="card-header"><h2>Réclamations ({records.length})</h2><label className="form-group">État du traitement<select className="select-input" value={filter} onChange={event => setFilter(event.target.value)}><option value="">Toutes</option><option value="EN_COURS">En cours</option><option value="CLOTUREE">Clôturées</option></select></label></div>
-      {records.map(complaint => {
-        const candidate = candidates.find(row => row.id === complaint.candidate_id);
-        const evalId = String(complaint.evaluation_id || candidate?.evaluation_id || '');
-        const hasOnlineCopy = Boolean(complaint.has_online_copy || (snapshot.tables.exam_attempts || []).some(a => a.candidate_id === complaint.candidate_id));
-        const studentMat = typeof complaint.student_matricule === 'string' && complaint.student_matricule
-          ? complaint.student_matricule
-          : (() => {
-              const enr = candidate ? snapshot.tables.enrollments?.find(e => e.id === candidate.enrollment_id) : undefined;
-              const stud = enr ? snapshot.tables.students?.find(s => s.id === enr.student_id) : undefined;
-              return stud?.matricule ? String(stud.matricule) : '';
-            })();
-        const gradeRow = grades.find(g => g.id === complaint.grade_id);
-        const displayGrade = complaint.grade_value !== undefined && complaint.grade_value !== null
-          ? `${Number(complaint.grade_value)} / 20`
-          : gradeRow?.value != null
-          ? `${Number(gradeRow.value)} / 20`
-          : (complaint.absence_status || gradeRow?.absence_status)
-          ? connectedRecordValue('grades', 'absence_status', complaint.absence_status || gradeRow?.absence_status, snapshot)
-          : null;
-        return <article className="ledger-item" key={complaint.id}>
-          <div className="catalog-item">
-            <div>
-              <strong>{complaintLabel(complaint)}</strong>
-              {displayGrade && <span className="cell-sub" style={{ marginLeft: 8 }}>· Note actuelle : <strong>{displayGrade}</strong></span>}
+    {loadError ? <section className="card" role="alert"><p>{loadError}</p><button className="btn btn-outline" onClick={() => setRetry(value => value + 1)}>Réessayer</button></section> : !directory ? <LoadingState label="Chargement des réclamations…" /> : (() => {
+      const normSearch = searchQuery.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const visibleRecords = normSearch
+        ? records.filter(c => `${complaintLabel(c)} ${String(c.reason || '')} ${String(c.student_matricule || '')}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(normSearch))
+        : records;
+      return (
+        <DataPanel
+          title={`Réclamations (${visibleRecords.length})`}
+          description="Cliquez sur une action pour instruire ou consulter la copie et l’évaluation concernées."
+          meta={<span className="data-panel-title-count">{visibleRecords.length} / {records.length} réclamation(s)</span>}
+          toolbar={
+            <div className="panel-filter-grid">
+              <label className="form-group">
+                Rechercher
+                <input
+                  type="search"
+                  className="input"
+                  placeholder="Étudiant, matricule, matière ou motif…"
+                  value={searchQuery}
+                  onChange={event => setSearchQuery(event.target.value)}
+                />
+              </label>
+              <label className="form-group">
+                État du traitement
+                <select className="select-input" value={filter} onChange={event => setFilter(event.target.value)}>
+                  <option value="">Toutes</option>
+                  <option value="EN_COURS">En cours</option>
+                  <option value="CLOTUREE">Clôturées</option>
+                </select>
+              </label>
+              {(filter || searchQuery) && (
+                <div className="btn-group">
+                  <button type="button" className="btn btn-sm btn-outline" onClick={() => { setFilter(''); setSearchQuery(''); }}>
+                    Réinitialiser
+                  </button>
+                </div>
+              )}
             </div>
-            <span className="pill pill-default">{connectedRecordValue('complaints', 'status', complaint.status, snapshot)}</span>
-          </div>
-          <p>{String(complaint.reason || '')}</p>
-          <div className="btn-group" style={{ flexWrap: 'wrap', gap: 8 }}>
-            {controls(complaint)}
-            {hasOnlineCopy && evalId && (
-              <button type="button" className="btn btn-sm btn-outline" onClick={() => setViewingCopy({ evaluationId: evalId, candidateId: String(complaint.candidate_id) })}>
-                Consulter la copie en ligne
-              </button>
-            )}
-            {evalId && (permissions.includes('grade.review') || permissions.includes('grade.enter') || permissions.includes('grade.approve')) && (
-              <button type="button" className="btn btn-sm btn-outline" onClick={() => setViewingEvaluationId(evalId)}>
-                Grille de l’évaluation
-              </button>
-            )}
-            {studentMat && permissions.includes('student.view') && !portal.perms.scope.ownDataOnly && (
-              <button type="button" className="btn btn-sm btn-outline" onClick={() => setViewingStudentMatricule(studentMat)}>
-                Dossier étudiant ({studentMat})
-              </button>
-            )}
-          </div>
-          <SecondaryDetails title="Historique du traitement">
-            <p>Motif du dépôt : {String(complaint.reason || 'Non renseigné')}</p>
-            {directory.events.filter(row => row.complaint_id === complaint.id).sort((a, b) => String(a.happened_at || '').localeCompare(String(b.happened_at || ''))).map(event => <p key={event.id}>{connectedRecordValue('complaint_events', 'happened_at', event.happened_at, snapshot)} · {connectedRecordValue('complaint_events', 'from_status', event.from_status, snapshot)} → {connectedRecordValue('complaint_events', 'to_status', event.to_status, snapshot)} · {String(event.reason || '')} · Auteur : {String(event.actor_id || 'Non renseigné')}</p>)}
-            {directory.revisions.filter(row => row.complaint_id === complaint.id).map(revision => <p key={revision.id}>Correction : {String(revision.old_value)} → {String(revision.new_value)}/20 · {String(revision.reason || '')}</p>)}
-          </SecondaryDetails>
-        </article>;
-      })}
-      {!records.length && <p>Aucune réclamation pour ce filtre dans votre périmètre.</p>}
-    </section>}
+          }
+        >
+          {visibleRecords.map(complaint => {
+            const candidate = candidates.find(row => row.id === complaint.candidate_id);
+            const evalId = String(complaint.evaluation_id || candidate?.evaluation_id || '');
+            const hasOnlineCopy = Boolean(complaint.has_online_copy || (snapshot.tables.exam_attempts || []).some(a => a.candidate_id === complaint.candidate_id));
+            const studentMat = typeof complaint.student_matricule === 'string' && complaint.student_matricule
+              ? complaint.student_matricule
+              : (() => {
+                  const enr = candidate ? snapshot.tables.enrollments?.find(e => e.id === candidate.enrollment_id) : undefined;
+                  const stud = enr ? snapshot.tables.students?.find(s => s.id === enr.student_id) : undefined;
+                  return stud?.matricule ? String(stud.matricule) : '';
+                })();
+            const gradeRow = grades.find(g => g.id === complaint.grade_id);
+            const displayGrade = complaint.grade_value !== undefined && complaint.grade_value !== null
+              ? `${Number(complaint.grade_value)} / 20`
+              : gradeRow?.value != null
+              ? `${Number(gradeRow.value)} / 20`
+              : (complaint.absence_status || gradeRow?.absence_status)
+              ? connectedRecordValue('grades', 'absence_status', complaint.absence_status || gradeRow?.absence_status, snapshot)
+              : null;
+            const statusStr = String(complaint.status || '');
+            const pillClass = statusStr === 'CLOTUREE' ? 'pill-success' : statusStr === 'SOUMISE' ? 'pill-warning' : 'pill-info';
+            return <article className="ledger-item" key={complaint.id}>
+              <div className="catalog-item">
+                <div>
+                  <strong>{complaintLabel(complaint)}</strong>
+                  {displayGrade && <span className="cell-sub" style={{ marginLeft: 8 }}>· Note actuelle : <strong>{displayGrade}</strong></span>}
+                </div>
+                <span className={`pill ${pillClass}`}>{connectedRecordValue('complaints', 'status', complaint.status, snapshot)}</span>
+              </div>
+              <p>{String(complaint.reason || '')}</p>
+              <div className="btn-group" style={{ flexWrap: 'wrap', gap: 8 }}>
+                {controls(complaint)}
+                {hasOnlineCopy && evalId && (
+                  <button type="button" className="btn btn-sm btn-outline" onClick={() => setViewingCopy({ evaluationId: evalId, candidateId: String(complaint.candidate_id) })}>
+                    Consulter la copie en ligne
+                  </button>
+                )}
+                {evalId && (permissions.includes('grade.review') || permissions.includes('grade.enter') || permissions.includes('grade.approve')) && (
+                  <button type="button" className="btn btn-sm btn-outline" onClick={() => setViewingEvaluationId(evalId)}>
+                    Grille de l’évaluation
+                  </button>
+                )}
+                {studentMat && permissions.includes('student.view') && !portal.perms.scope.ownDataOnly && (
+                  <button type="button" className="btn btn-sm btn-outline" onClick={() => setViewingStudentMatricule(studentMat)}>
+                    Dossier étudiant ({studentMat})
+                  </button>
+                )}
+              </div>
+              <SecondaryDetails title="Historique du traitement">
+                <p>Motif du dépôt : {String(complaint.reason || 'Non renseigné')}</p>
+                {directory.events.filter(row => row.complaint_id === complaint.id).sort((a, b) => String(a.happened_at || '').localeCompare(String(b.happened_at || ''))).map(event => <p key={event.id}>{connectedRecordValue('complaint_events', 'happened_at', event.happened_at, snapshot)} · {connectedRecordValue('complaint_events', 'from_status', event.from_status, snapshot)} → {connectedRecordValue('complaint_events', 'to_status', event.to_status, snapshot)}{event.reason ? ` · ${String(event.reason)}` : ''}</p>)}
+                {directory.revisions.filter(row => row.complaint_id === complaint.id).map(revision => <p key={revision.id}>Correction : {String(revision.old_value)} → {String(revision.new_value)}/20 · {String(revision.reason || '')}</p>)}
+              </SecondaryDetails>
+            </article>;
+          })}
+          {!visibleRecords.length && <p className="cell-sub">Aucune réclamation pour ce filtre dans votre périmètre.</p>}
+        </DataPanel>
+      );
+    })()}
     {(creating || selected) && <WorkPage title={creating ? 'Déposer une réclamation' : selected!.label} busy={busy} onClose={() => { setCreating(false); setSelected(null); }}>
       <ReviewedForm busy={busy} error={error} confirmLabel={creating ? 'Confirmer le dépôt' : 'Confirmer le traitement'}
         fields={[{ label: 'Note ou dossier', value: creating ? chosenGrade ? gradeLabel(chosenGrade) : '' : complaintLabel(selected!.complaint) }, ...(creating || reason.trim() ? [{ label: creating ? 'Objet de la réclamation' : 'Avis', value: reason }] : []), ...(selected?.correction ? [{ label: 'Nouvelle note /20', value: correctedGrade }] : [])]}

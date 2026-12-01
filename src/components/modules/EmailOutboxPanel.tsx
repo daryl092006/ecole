@@ -114,20 +114,27 @@ export default function EmailOutboxPanel() {
               ))}
             </select>
           </label>
+          {(query || statusFilter) && (
+            <div className="btn-group">
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => { setQuery(''); setStatusFilter(''); }}>
+                Réinitialiser
+              </button>
+            </div>
+          )}
         </div>
       }
     >
     {error ? <ErrorState title="Mails indisponibles" message={error} onRetry={() => setRevision(value => value + 1)} /> : !page ? <LoadingState label="Chargement des mails…" variant="table" /> : <>
       {!page.configuration.ready && <p className="info-box" role="status">Envoi non configuré. Les messages restent en attente.</p>}
-      <div className="table-wrap"><ResponsiveTable pageSize={0} className="data-table"><thead><tr><th>Date</th><th>Destinataire</th><th>Objet</th><th>État</th><th>Actions</th></tr></thead><tbody>
+      <div className="table-wrap"><ResponsiveTable pageSize={0} className="data-table"><thead><tr><th>Date</th><th>Destinataire</th><th>Objet</th><th>État</th><th style={{ textAlign: 'right' }}>Actions</th></tr></thead><tbody>
         {filteredRecords.map(record => <tr key={record.id}>
-          <td>{date(record.created_at)}</td><td>{record.recipient_name}<div className="cell-sub audit-values">{record.recipient_email}</div></td><td>{record.subject}</td>
+          <td className="cell-sub">{date(record.created_at)}</td><td><strong>{record.recipient_name}</strong><div className="cell-sub audit-values">{record.recipient_email}</div></td><td>{record.subject}</td>
           <td><span className={`pill ${record.status === 'ACCEPTED' ? 'pill-success' : record.status === 'FAILED' || record.status === 'UNKNOWN' ? 'pill-warning' : 'pill-default'}`}>{statuses[record.status]}</span></td>
-          <td><div className="btn-group"><IconButton className="btn btn-outline" label="Consulter le mail" onClick={() => { setSelected(record); setRetrying(false); setSaveError(''); }} />{canRetry && record.status === 'FAILED' && record.attempts < 5 && <IconButton className="btn btn-outline" label="Réessayer l’envoi" onClick={() => { setSelected(record); setRetrying(true); setReason(''); setSaveError(''); }} />}</div></td>
+          <td style={{ textAlign: 'right' }}><div className="btn-group" style={{ justifyContent: 'flex-end' }}><IconButton className="btn btn-sm btn-outline" label="Consulter le mail" onClick={() => { setSelected(record); setRetrying(false); setSaveError(''); }} />{canRetry && record.status === 'FAILED' && record.attempts < 5 && <IconButton className="btn btn-sm btn-outline" label="Réessayer l’envoi" onClick={() => { setSelected(record); setRetrying(true); setReason(''); setSaveError(''); }} />}</div></td>
         </tr>)}
-        {!filteredRecords.length && <tr><td colSpan={5}>{query || statusFilter ? 'Aucun mail ne correspond à ces filtres sur cette page.' : 'Aucun mail pour cette année. Les actions historiques ne déclenchent pas d’envoi rétroactif.'}</td></tr>}
+        {!filteredRecords.length && <tr><td colSpan={5} style={{ textAlign: 'center', padding: '32px' }}>{query || statusFilter ? 'Aucun mail ne correspond à ces filtres sur cette page.' : 'Aucun mail pour cette année. Les actions historiques ne déclenchent pas d’envoi rétroactif.'}</td></tr>}
       </tbody></ResponsiveTable></div>
-      {page.total > page.limit && <div className="browser-pagination"><span>{Math.min(offset + 1, page.total)}–{Math.min(offset + page.limit, page.total)} sur {page.total}</span><div className="btn-group"><button className="btn btn-outline" disabled={!offset} onClick={() => setOffset(value => Math.max(0, value - page.limit))}>Précédent</button><button className="btn btn-outline" disabled={offset + page.limit >= page.total} onClick={() => setOffset(value => value + page.limit)}>Suivant</button></div></div>}
+      {page.total > page.limit && <div className="browser-pagination"><span>{Math.min(offset + 1, page.total)}–{Math.min(offset + page.limit, page.total)} sur {page.total}</span><div className="btn-group"><button className="btn btn-sm btn-outline" disabled={!offset} onClick={() => setOffset(value => Math.max(0, value - page.limit))}>Précédent</button><button className="btn btn-sm btn-outline" disabled={offset + page.limit >= page.total} onClick={() => setOffset(value => value + page.limit)}>Suivant</button></div></div>}
     </>}
     {selected && <WorkPage title={retrying ? 'Reprendre un mail en échec' : 'Détail du mail'} busy={busy} onClose={() => { if (!busy) setSelected(null); }}>
       {retrying ? <ReviewedForm onConfirm={() => void retry()} busy={busy} error={saveError} fields={[
@@ -136,7 +143,7 @@ export default function EmailOutboxPanel() {
       ]} consequence="Le même message sera proposé au service d’envoi. Vérifiez que la cause du refus est corrigée. Les envois incertains ne sont pas repris ici." confirmLabel="Confirmer la reprise">
         <button className="btn btn-primary" type="submit">Vérifier la reprise</button>
       </ReviewedForm> : <>
-        <dl className="record-details-grid">{[['Destinataire', selected.recipient_email], ['Objet', selected.subject], ['État', statuses[selected.status]], ['Tentatives', String(selected.attempts)], ['Année · référence', selected.academic_year_id], ['Dernière mise à jour', date(selected.updated_at)], ['Référence du service', selected.provider_reference || 'Aucune'], ['Code de suivi', selected.last_error_code || 'Aucun'], ['Motif', selected.reason]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="audit-values">{value}</dd></div>)}</dl>
+        <dl className="record-details-grid">{[['Destinataire', `${selected.recipient_name} (${selected.recipient_email})`], ['Objet', selected.subject], ['État', statuses[selected.status]], ['Tentatives', String(selected.attempts)], ['Année scolaire', portal.academicYearContext?.years.find(y => y.id === selected.academic_year_id)?.name || '—'], ['Dernière mise à jour', date(selected.updated_at)], ['Référence du service', selected.provider_reference || 'Aucune'], ['Code de suivi', selected.last_error_code || 'Aucun'], ['Motif', selected.reason]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd className="audit-values">{value}</dd></div>)}</dl>
         {selected.status === 'UNKNOWN' && <p className="info-box">Vérifiez auprès du service si ce mail a été accepté. Aucun renvoi automatique n’est effectué.</p>}
       </>}
     </WorkPage>}

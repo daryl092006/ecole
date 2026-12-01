@@ -15,6 +15,8 @@ import DrawerActions from '@/components/ui/DrawerActions';
 import ConnectedDomainWorkspace from './ConnectedDomainWorkspace';
 import TranscriptPrintAction from './academic/TranscriptPrintAction';
 import PageHeader from '@/components/ui/PageHeader';
+import DataPanel from '@/components/ui/DataPanel';
+import SearchableSelect from '@/components/ui/SearchableSelect';
 import { connectedRecordValue } from '@/services/connectedRecordDisplayService';
 import { printDocument } from '@/utils/printDocument';
 import { schoolCertificateMarkup } from '@/services/schoolCertificateService';
@@ -24,7 +26,7 @@ export default function StudentDocumentsWorkspace({ studentMatricule }: { studen
   const portal = usePortal();
   const [directory, setDirectory] = useState<StudentDocumentDirectory | null>(null);
   const [loadError, setLoadError] = useState(''); const [reload, setReload] = useState(0);
-  const [filter, setFilter] = useState(''); const [action, setAction] = useState<Action | null>(null);
+  const [filter, setFilter] = useState(''); const [statusFilter, setStatusFilter] = useState(''); const [action, setAction] = useState<Action | null>(null);
   const [studentId, setStudentId] = useState(''); const [enrollmentId, setEnrollmentId] = useState(''); const [typeId, setTypeId] = useState('');
   const [file, setFile] = useState<File | null>(null); const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [success, setSuccess] = useState('');
@@ -188,50 +190,78 @@ export default function StudentDocumentsWorkspace({ studentMatricule }: { studen
         {!directory.yearId && <p className="info-box">Toutes les années : consultation uniquement.</p>}
         {success && <p className="info-box" role="status">{success}</p>}
         {loadError && <p className="restricted-box" role="alert">{loadError}</p>}
-        <ListFilters count={directory.documents.length} active={Boolean(filter)}>
-          <section className="card">
-            <label className="form-group">
-              Rechercher une pièce
-              <input className="input" type="search" placeholder="Fichier, type de pièce, nom ou matricule…" value={filter} onChange={event => setFilter(event.target.value)} />
-            </label>
-          </section>
-          {filter && <button className="btn btn-outline" onClick={() => setFilter('')}>Effacer la recherche</button>}
-        </ListFilters>
-        {!documents.length && <p role="status" className="cell-sub">{filter.trim() ? 'Aucune pièce ne correspond à cette recherche.' : 'Aucune pièce déposée pour les dossiers consultés.'}</p>}
-        {documents.map(row => (
-          <section className="card publication-card" key={row.id}>
-            <div className="card-header">
-              <h2>{String(row.filename)}</h2>
-              <span className="pill pill-default">{superseded.has(row.id) ? 'Ancienne version' : labels[String(row.status)]}</span>
-            </div>
-            <p>
-              {`${studentName(row.student_id)} · `}
-              {String(directory.types.find(type => type.id === row.document_type_id)?.name || 'Pièce')}
-              {Number(row.version) > 1 && ` · Version ${String(row.version)}`}
-            </p>
-            <div className="btn-group">
-              <button className="btn btn-outline" onClick={() => { void download(row.id); }}>Télécharger</button>
-              {directory.yearId && !superseded.has(row.id) && (
-                <>
-                  {directory.canUpload && <button className="btn btn-outline" onClick={() => open({ kind: 'upload', previous: row })}>Remplacer la pièce</button>}
-                  {directory.canReview && (
-                    <>
-                      {row.status !== 'CONFORME' && <button className="btn btn-primary" onClick={() => open({ kind: 'review', row, status: 'CONFORME' })}>Déclarer conforme</button>}
-                      {row.status !== 'NON_CONFORME' && <button className="btn btn-outline" onClick={() => open({ kind: 'review', row, status: 'NON_CONFORME' })}>Déclarer non conforme</button>}
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-            {directory.reviews.some(review => review.document_id === row.id) && (
-              <SecondaryDetails title="Historique de vérification">
-                {directory.reviews.filter(review => review.document_id === row.id).map(review => (
-                  <p key={review.id}>{labels[String(review.status)]} · {String(review.reason)}</p>
+        {(() => {
+          const visibleDocs = statusFilter ? documents.filter(row => !superseded.has(row.id) && String(row.status) === statusFilter) : documents;
+          return (
+            <DataPanel
+              title="Pièces déposées"
+              meta={<span className="data-panel-title-count">{visibleDocs.length} / {directory.documents.length} pièce(s)</span>}
+              toolbar={
+                <ListFilters count={directory.documents.length} active={Boolean(filter || statusFilter)}>
+                  <div className="panel-filter-grid">
+                    <label className="form-group">
+                      Rechercher une pièce
+                      <input className="input" type="search" placeholder="Fichier, type de pièce, nom ou matricule…" value={filter} onChange={event => setFilter(event.target.value)} />
+                    </label>
+                    <label className="form-group">
+                      Conformité
+                      <select className="select-input" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}>
+                        <option value="">Tous les statuts</option>
+                        {Object.entries(labels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                      </select>
+                    </label>
+                    {(filter || statusFilter) && (
+                      <div className="btn-group">
+                        <button type="button" className="btn btn-sm btn-outline" onClick={() => { setFilter(''); setStatusFilter(''); }}>Réinitialiser</button>
+                      </div>
+                    )}
+                  </div>
+                </ListFilters>
+              }
+            >
+              {!visibleDocs.length && <p role="status" className="cell-sub">{filter.trim() || statusFilter ? 'Aucune pièce ne correspond à ces filtres.' : 'Aucune pièce déposée pour les dossiers consultés.'}</p>}
+              <div className="workspace-stack" style={{ gap: '10px' }}>
+                {visibleDocs.map(row => (
+                  <article className="ledger-item" key={row.id}>
+                    <div className="catalog-item">
+                      <div>
+                        <strong>{String(row.filename)}</strong>
+                        <div className="cell-sub">
+                          {studentName(row.student_id)} · {String(directory.types.find(type => type.id === row.document_type_id)?.name || 'Pièce')}
+                          {Number(row.version) > 1 && ` · Version ${String(row.version)}`}
+                        </div>
+                      </div>
+                      <span className={`pill ${superseded.has(row.id) ? 'pill-default' : row.status === 'CONFORME' ? 'pill-success' : row.status === 'NON_CONFORME' ? 'pill-danger' : 'pill-warning'}`}>
+                        {superseded.has(row.id) ? 'Ancienne version' : labels[String(row.status)]}
+                      </span>
+                    </div>
+                    <div className="btn-group">
+                      <button type="button" className="btn btn-sm btn-outline" onClick={() => { void download(row.id); }}>Télécharger</button>
+                      {directory.yearId && !superseded.has(row.id) && (
+                        <>
+                          {directory.canUpload && <button type="button" className="btn btn-sm btn-outline" onClick={() => open({ kind: 'upload', previous: row })}>Remplacer la pièce</button>}
+                          {directory.canReview && (
+                            <>
+                              {row.status !== 'CONFORME' && <button type="button" className="btn btn-sm btn-primary" onClick={() => open({ kind: 'review', row, status: 'CONFORME' })}>Déclarer conforme</button>}
+                              {row.status !== 'NON_CONFORME' && <button type="button" className="btn btn-sm btn-outline" onClick={() => open({ kind: 'review', row, status: 'NON_CONFORME' })}>Déclarer non conforme</button>}
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
+                    {directory.reviews.some(review => review.document_id === row.id) && (
+                      <SecondaryDetails title="Historique de vérification">
+                        {directory.reviews.filter(review => review.document_id === row.id).map(review => (
+                          <p key={review.id}>{labels[String(review.status)]} · {String(review.reason)}</p>
+                        ))}
+                      </SecondaryDetails>
+                    )}
+                  </article>
                 ))}
-              </SecondaryDetails>
-            )}
-          </section>
-        ))}
+              </div>
+            </DataPanel>
+          );
+        })()}
       </>
     )}
     {studentMatricule && issuedDocuments.length > 0 && <section className="card"><div className="card-header"><h2>Documents établis & Relevés officiels</h2><span className="pill pill-default">{issuedDocuments.length} document(s)</span></div><div className="workspace-stack" style={{ gap: '0.75rem', marginTop: '0.75rem' }}>{issuedDocuments.map(document => <div key={document.id} className="dossier-doc-card"><div className="dossier-doc-main"><div><strong>{document.kind === 'RELEVE' ? 'Relevé de notes officiel REESAO' : String(document.reference || 'Document établi')}</strong><div className="cell-sub">Réf. {String(document.reference || '—')} · Émis le {connectedRecordValue('generated_documents', 'issued_at', document.issued_at, portal.relationalSnapshot)}</div></div></div><div className="btn-group">{document.kind === 'RELEVE' && <TranscriptPrintAction document={document} />}</div></div>)}</div></section>}
@@ -252,7 +282,7 @@ export default function StudentDocumentsWorkspace({ studentMatricule }: { studen
     {action && <WorkPage title={label} busy={busy} onClose={() => setAction(null)}><ReviewedForm busy={busy} error={error} confirmLabel={label} onConfirm={() => { void save(); }} fields={action.kind === 'upload' ? [{ label: 'Étudiant', value: studentName(selectedStudentId) }, { label: 'Inscription', value: selectedEnrollmentId }, { label: 'Type de pièce', value: String(selectedType?.name || '') }, { label: 'Fichier', value: file ? `${file.name} · ${file.size.toLocaleString('fr-FR')} octets` : '' }, ...(action.previous ? [{ label: 'Version remplacée', value: String(action.previous.version) }] : [])] : [{ label: 'Fichier', value: String(action.row.filename) }, { label: 'Conformité', previous: labels[String(action.row.status)], value: labels[action.status] }]}
       consequence={action.kind === 'upload' ? 'Le fichier sera conservé dans un stockage privé et soumis à vérification. Les versions précédentes seront conservées.' : 'Le statut sera enregistré dans l’historique de cette pièce.'}
       validate={() => action.kind === 'upload' ? !selectedStudentId || !selectedEnrollmentId || !selectedTypeId || !file ? 'Choisissez le dossier, l’inscription, le type et le fichier.' : file.size > Math.min(5242880, Number(selectedType?.max_byte_size || 5242880)) ? 'Le fichier dépasse la taille autorisée.' : null : null}>
-      {action.kind === 'upload' ? <>{!studentMatricule && <label className="form-group">Étudiant<select className="select-input" required disabled={!!action.previous} value={selectedStudentId} onChange={event => { setStudentId(event.target.value); setEnrollmentId(''); }}><option value="">Choisir un dossier</option>{students.map(row => <option key={row.id} value={row.id}>{String(row.matricule)} · {String(row.name)}</option>)}</select></label>}{(!studentMatricule || enrollments.length !== 1) && <label className="form-group">Inscription annuelle<select className="select-input" required disabled={!!action.previous} value={selectedEnrollmentId} onChange={event => setEnrollmentId(event.target.value)}><option value="">Choisir</option>{enrollments.map(row => <option key={row.id} value={row.id}>{String(row.label || 'Inscription annuelle')} · {String(row.status)}</option>)}</select></label>}<label className="form-group">Type de pièce<select className="select-input" required disabled={!!action.previous} value={selectedTypeId} onChange={event => setTypeId(event.target.value)}><option value="">Choisir</option>{directory.types.map(row => <option key={row.id} value={row.id}>{String(row.name)}</option>)}</select></label><label className="form-group">Fichier PDF, JPEG ou PNG (5 Mo maximum)<input className="input" type="file" required accept="application/pdf,image/jpeg,image/png" onChange={event => setFile(event.target.files?.[0] || null)} /></label></> : <p>Vérifiez la conformité de la pièce <strong>{String(action.row.filename)}</strong> ({labels[action.status]}).</p>}
+      {action.kind === 'upload' ? <>{!studentMatricule && <div className="form-group"><label className="form-label" htmlFor="student-doc-student-select">Étudiant</label><SearchableSelect id="student-doc-student-select" label="Étudiant" required disabled={!!action.previous} placeholder="Choisir un dossier" searchPlaceholder="Rechercher par nom ou matricule…" value={selectedStudentId} options={students.map(row => ({ value: row.id, label: String(row.name), meta: String(row.matricule) }))} onChange={next => { setStudentId(next); setEnrollmentId(''); }} /></div>}{(!studentMatricule || enrollments.length !== 1) && <label className="form-group">Inscription annuelle<select className="select-input" required disabled={!!action.previous} value={selectedEnrollmentId} onChange={event => setEnrollmentId(event.target.value)}><option value="">Choisir</option>{enrollments.map(row => <option key={row.id} value={row.id}>{String(row.label || 'Inscription annuelle')} · {String(row.status)}</option>)}</select></label>}<label className="form-group">Type de pièce<select className="select-input" required disabled={!!action.previous} value={selectedTypeId} onChange={event => setTypeId(event.target.value)}><option value="">Choisir</option>{directory.types.map(row => <option key={row.id} value={row.id}>{String(row.name)}</option>)}</select></label><label className="form-group">Fichier PDF, JPEG ou PNG (5 Mo maximum)<input className="input" type="file" required accept="application/pdf,image/jpeg,image/png" onChange={event => setFile(event.target.files?.[0] || null)} /></label></> : <p>Vérifiez la conformité de la pièce <strong>{String(action.row.filename)}</strong> ({labels[action.status]}).</p>}
       <DrawerActions><button type="submit" className="btn btn-primary">Vérifier les informations</button></DrawerActions></ReviewedForm>{error && <button className="btn btn-outline" disabled={busy} onClick={() => setReload(value => value + 1)}>Actualiser les données avant de réessayer</button>}</WorkPage>}
   </div>;
 }

@@ -81,10 +81,113 @@ export default function PurchasesWorkspace() {
       {directory.canCreate && <button className="btn btn-primary" disabled={!directory.yearId} onClick={() => open({ kind: 'create' })}>Nouvelle demande d’achat</button>}
     </PageHeader>
     {success && <p role="status" className="info-box">{success}</p>}{loadError && <p role="alert" className="restricted-box">{loadError}<button className="btn btn-outline" onClick={() => setReload(value => value + 1)}>Réessayer</button></p>}{!directory.yearId && <p className="info-box">Toutes les années : consultation uniquement.</p>}
-    <DataPanel title="Demandes enregistrées" meta={<span className="data-panel-title-count">{filtered.length} / {directory.purchases.length} demande(s)</span>} toolbar={<ListFilters count={directory.purchases.length} active={Boolean(query || status)}><div className="panel-filter-grid"><label className="form-group">Rechercher un achat<input className="input" type="search" value={query} onChange={event => setQuery(event.target.value)} /></label><label className="form-group">État<select className="select-input" value={status} onChange={event => setStatus(event.target.value)}><option value="">Tous les états</option>{Object.entries(PURCHASE_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
-      </ListFilters>}><ResponsiveTable className="data-table"><thead><tr><th>Demande</th><th>Fournisseur</th><th>État</th><th>Actions</th></tr></thead><tbody>{filtered.map(row => <tr key={row.id}><td><strong>{String(row.reason)}</strong><div className="cell-sub">{String(row.reference)}</div></td><td>{supplierName(row)}</td><td>{PURCHASE_STATUS_LABELS[String(row.status)]}</td><td><div className="btn-group"><button className="btn btn-outline" onClick={() => setViewingId(row.id)}>Ouvrir le détail</button>{directory.yearId && directory.canApprove && row.status === 'DEMANDE' && <><button className="btn btn-primary" onClick={() => open({ kind: 'approve', row })}>Approuver</button><button className="btn btn-outline" onClick={() => open({ kind: 'refuse', row })}>Refuser</button></>}{directory.yearId && directory.canReceive && ['APPROUVE', 'RECEPTION_PARTIELLE'].includes(String(row.status)) && <button className="btn btn-primary" onClick={() => open({ kind: 'receive', row })}>Réceptionner</button>}</div></td></tr>)}{!filtered.length && <tr><td colSpan={4}>Aucun achat pour ces critères.</td></tr>}</tbody></ResponsiveTable>
+    <DataPanel
+      title="Demandes enregistrées"
+      meta={<span className="data-panel-title-count">{filtered.length} / {directory.purchases.length} demande(s)</span>}
+      toolbar={
+        <ListFilters count={directory.purchases.length} active={Boolean(query || status)}>
+          <div className="panel-filter-grid">
+            <label className="form-group">Rechercher un achat
+              <input className="input" type="search" placeholder="Référence, objet ou fournisseur…" value={query} onChange={event => setQuery(event.target.value)} />
+            </label>
+            <label className="form-group">État
+              <select className="select-input" value={status} onChange={event => setStatus(event.target.value)}>
+                <option value="">Tous les états</option>
+                {Object.entries(PURCHASE_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            {(query || status) && (
+              <div className="btn-group">
+                <button type="button" className="btn btn-sm btn-outline" onClick={() => { setQuery(''); setStatus(''); }}>Réinitialiser</button>
+              </div>
+            )}
+          </div>
+        </ListFilters>
+      }
+    >
+      <div className="table-wrap">
+        <ResponsiveTable className="data-table">
+          <thead>
+            <tr>
+              <th>Demande</th>
+              <th>Fournisseur</th>
+              <th>État</th>
+              <th style={{ textAlign: 'right' }}>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map(row => {
+              const st = String(row.status);
+              const pillClass = st === 'RECU' ? 'pill-success' : st === 'REFUSE' ? 'pill-danger' : st === 'APPROUVE' || st === 'RECEPTION_PARTIELLE' ? 'pill-info' : 'pill-warning';
+              return (
+                <tr key={row.id}>
+                  <td><strong>{String(row.reason)}</strong><div className="cell-sub">{String(row.reference)}</div></td>
+                  <td>{supplierName(row)}</td>
+                  <td><span className={`pill ${pillClass}`}>{PURCHASE_STATUS_LABELS[st] || st}</span></td>
+                  <td style={{ textAlign: 'right' }}>
+                    <div className="btn-group" style={{ justifyContent: 'flex-end' }}>
+                      <button type="button" className="btn btn-sm btn-outline" onClick={() => setViewingId(row.id)}>Ouvrir le détail</button>
+                      {directory.yearId && directory.canApprove && row.status === 'DEMANDE' && (
+                        <>
+                          <button type="button" className="btn btn-sm btn-primary" onClick={() => open({ kind: 'approve', row })}>Approuver</button>
+                          <button type="button" className="btn btn-sm btn-outline" onClick={() => open({ kind: 'refuse', row })}>Refuser</button>
+                        </>
+                      )}
+                      {directory.yearId && directory.canReceive && ['APPROUVE', 'RECEPTION_PARTIELLE'].includes(st) && (
+                        <button type="button" className="btn btn-sm btn-primary" onClick={() => open({ kind: 'receive', row })}>Réceptionner</button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+            {!filtered.length && <tr><td colSpan={4} style={{ textAlign: 'center', padding: '32px' }}>Aucun achat pour ces critères.</td></tr>}
+          </tbody>
+        </ResponsiveTable>
+      </div>
     </DataPanel>
-    {viewing && <WorkPage title={String(viewing.reference)} onClose={() => setViewingId(null)}><div className="workspace-stack purchase-details"><p>{supplierName(viewing)} · {PURCHASE_STATUS_LABELS[String(viewing.status)]}</p><p>{String(viewing.reason)}</p><h3>Lignes et quantités</h3>{directory.lines.filter(line => line.purchase_id === viewing.id).map(line => <section className="card" key={line.id}><h4>{String(line.description)}</h4><p>Commandé : {displayQuantity(line.quantity)} · Prix unitaire : {Number(line.unit_amount).toLocaleString('fr-FR')} FCFA</p><p>Reçu : {displayQuantity(received(line))} · Reste à recevoir : {displayQuantity(remaining(line))}</p></section>)}<h3>Historique des réceptions</h3>{directory.receipts.filter(receipt => receipt.purchase_id === viewing.id).map(receipt => <section className="card" key={receipt.id}><p>{String(directory.lines.find(line => line.id === receipt.line_id)?.description || 'Ligne')} : {displayQuantity(receipt.quantity)}</p><p>{String(receipt.reason)}</p><p className="cell-sub">{new Date(String(receipt.received_at)).toLocaleString('fr-FR')}</p></section>)}<h3>Dépenses enregistrées</h3>{directory.expenses.filter(expense => expense.purchase_id === viewing.id).map(expense => <section className="card" key={expense.id}><p>{Number(expense.amount).toLocaleString('fr-FR')} FCFA · {String(expense.paid_on)}</p><p>{String(expense.reason || '')}</p></section>)}{!directory.expenses.some(expense => expense.purchase_id === viewing.id) && <p>Aucune dépense enregistrée pour cet achat.</p>}</div></WorkPage>}
+    {viewing && (
+      <WorkPage title={String(viewing.reference)} onClose={() => setViewingId(null)}>
+        <div className="workspace-stack purchase-details">
+          <div className="session-detail-hero">
+            <div className="session-detail-hero-main">
+              <div className="session-detail-badges">
+                <span className={`pill ${String(viewing.status) === 'RECU' ? 'pill-success' : String(viewing.status) === 'REFUSE' ? 'pill-danger' : String(viewing.status) === 'DEMANDE' ? 'pill-warning' : 'pill-info'}`}>
+                  {PURCHASE_STATUS_LABELS[String(viewing.status)] || String(viewing.status)}
+                </span>
+                <span className="pill pill-default">{supplierName(viewing)}</span>
+              </div>
+              <p className="session-detail-day" style={{ textTransform: 'none' }}>{String(viewing.reason)}</p>
+            </div>
+          </div>
+          <h3>Lignes et quantités</h3>
+          {directory.lines.filter(line => line.purchase_id === viewing.id).map(line => (
+            <section className="card" key={line.id}>
+              <h4 style={{ margin: '0 0 6px' }}>{String(line.description)}</h4>
+              <p className="cell-sub" style={{ margin: '0 0 4px' }}>Commandé : <strong>{displayQuantity(line.quantity)}</strong> · Prix unitaire : <strong>{Number(line.unit_amount).toLocaleString('fr-FR')} FCFA</strong></p>
+              <p className="cell-sub" style={{ margin: 0 }}>Reçu : {displayQuantity(received(line))} · Reste à recevoir : {displayQuantity(remaining(line))}</p>
+            </section>
+          ))}
+          <h3>Historique des réceptions</h3>
+          {directory.receipts.filter(receipt => receipt.purchase_id === viewing.id).map(receipt => (
+            <section className="card" key={receipt.id}>
+              <p style={{ margin: '0 0 4px' }}><strong>{String(directory.lines.find(line => line.id === receipt.line_id)?.description || 'Ligne')}</strong> : {displayQuantity(receipt.quantity)}</p>
+              <p style={{ margin: '0 0 4px' }}>{String(receipt.reason)}</p>
+              <p className="cell-sub" style={{ margin: 0 }}>{new Date(String(receipt.received_at)).toLocaleString('fr-FR')}</p>
+            </section>
+          ))}
+          {!directory.receipts.some(receipt => receipt.purchase_id === viewing.id) && <p className="cell-sub">Aucune réception enregistrée.</p>}
+          <h3>Dépenses enregistrées</h3>
+          {directory.expenses.filter(expense => expense.purchase_id === viewing.id).map(expense => (
+            <section className="card" key={expense.id}>
+              <p style={{ margin: '0 0 4px' }}><strong>{Number(expense.amount).toLocaleString('fr-FR')} FCFA</strong> · {String(expense.paid_on)}</p>
+              <p className="cell-sub" style={{ margin: 0 }}>{String(expense.reason || '')}</p>
+            </section>
+          ))}
+          {!directory.expenses.some(expense => expense.purchase_id === viewing.id) && <p className="cell-sub">Aucune dépense enregistrée pour cet achat.</p>}
+        </div>
+      </WorkPage>
+    )}
     {action && <WorkPage title={actionLabel} busy={busy} onClose={() => setAction(null)}><ReviewedForm busy={busy} error={error} confirmLabel={actionLabel} onConfirm={() => { void save(); }} validate={validate}
       fields={[...(action.kind === 'create' ? [{ label: 'Fournisseur', value: String(directory.suppliers.find(row => row.id === supplierId)?.name || 'Non renseigné') }, { label: 'Site', value: String(directory.sites.find(row => row.id === siteId)?.name || 'Non renseigné') }, ...lines.map((line, index) => ({ label: `Ligne ${index + 1}`, value: `${line.description} · ${line.quantity} · ${line.unitAmount} FCFA / unité` }))] : [{ label: 'Achat', value: String(action.row.reference) }, { label: 'État', previous: PURCHASE_STATUS_LABELS[String(action.row.status)], value: action.kind === 'approve' ? 'Approuvée' : action.kind === 'refuse' ? 'Refusée' : 'Réception partielle ou complète selon les quantités' }, ...purchaseLines.filter(line => action.kind !== 'receive' || Number(quantities[line.id]) > 0).map(line => ({ label: String(line.description), value: action.kind === 'receive' ? `${quantities[line.id]} reçu(s) sur ${displayQuantity(remaining(line))} restant(s)` : `${displayQuantity(line.quantity)} · ${Number(line.unit_amount).toLocaleString('fr-FR')} FCFA / unité` }))])]}
       consequence={action.kind === 'create' ? 'La demande et ses lignes seront enregistrées ensemble, en attente de décision.' : action.kind === 'approve' ? 'La demande sera approuvée et les quantités pourront être réceptionnées.' : action.kind === 'refuse' ? 'La demande sera refusée avec conservation de l’historique.' : 'Les quantités livrées seront conservées. L’achat sera marqué reçu lorsque toutes les lignes seront complètes.'}>
