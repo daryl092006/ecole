@@ -133,6 +133,13 @@ export function filterRelationalSnapshot(snapshot: RelationalSnapshot, context: 
   const peopleIds = new Set([context.personId]);
   rows('students').filter(row => studentIds.has(row.id)).forEach(row => peopleIds.add(field(row,'person_id')));
   const visibleTeacherIds = new Set((can('academic.view') || self ? assignments : []).map(row => field(row,'teacher_id')));
+  for (const session of rows('sessions')) {
+    if (!sessionScopes.get(session.id)?.length) continue;
+    const tId = field(session, 'teacher_id');
+    const rId = field(session, 'replacement_teacher_id');
+    if (tId) visibleTeacherIds.add(tId);
+    if (rId) visibleTeacherIds.add(rId);
+  }
   rows('teachers').filter(row => visibleTeacherIds.has(row.id)).forEach(row => {
     const staff = rows('staff').find(item => item.id === row.staff_id); if (staff) peopleIds.add(field(staff,'person_id'));
   });
@@ -214,6 +221,12 @@ export function filterRelationalSnapshot(snapshot: RelationalSnapshot, context: 
       if (name === 'sessions') {
         const participant = sessionScopes.get(row.id)![0];
         return { ...row, assignment_id: participant.assignment_id, offering_id: participant.offering_id, group_id: participant.group_id, is_shared: sessionParticipants(snapshot, row).length > 1 };
+      }
+      if (name === 'teachers') {
+        const staffRow = rows('staff').find(item => item.id === row.staff_id);
+        const personRow = staffRow ? rows('people').find(item => item.id === staffRow.person_id) : undefined;
+        const displayName = personRow ? [personRow.firstname, personRow.lastname].filter(Boolean).join(' ').trim() : '';
+        return displayName ? { ...row, name: displayName } : row;
       }
       if (name === 'accounts') { const safe = { ...row }; delete safe.auth_user_id; return safe; }
       if (self && ['exam_papers','exam_parts','exam_questions','exam_options'].includes(name)) return { id:row.id }; // Le sujet doit passer par la commande de démarrage avec horloge serveur.

@@ -94,10 +94,11 @@ export default function ConnectedDomainWorkspace({ section, studentMatricule, on
   const config = originalConfig && collection === 'receipts' ? { ...originalConfig, columns: [...originalConfig.columns, 'status'] } : originalConfig;
   const dateKey = ({ payments: 'paid_on', installments: 'due_on', financial_contracts: 'created_at', receipts: 'issued_at', payment_reversals: 'reversed_at' } as Record<string, string>)[collection];
   const title = PORTAL_ROUTES.find(route => route.section === section)?.title || 'Consultation';
-  const scheduleGroups = [...new Map((snapshot.tables.sessions || []).flatMap(session => sessionParticipants(snapshot, session)).filter(row => row.group_id).map(row => [String(row.group_id), { id: String(row.group_id), label: connectedRecordValue('sessions', 'group_id', row.group_id, snapshot) }])).values()];
+  const scheduleGroups = [...new Map((snapshot.tables.sessions || []).filter(session => !['ANNULE', 'REPORTE'].includes(String(session.status || ''))).flatMap(session => sessionParticipants(snapshot, session)).filter(row => row.group_id).map(row => [String(row.group_id), { id: String(row.group_id), label: connectedRecordValue('sessions', 'group_id', row.group_id, snapshot) }])).values()];
   const scheduleGroupId = scheduleGroupSelection.yearId === scheduleYearId && scheduleGroups.some(group => group.id === scheduleGroupSelection.groupId) ? scheduleGroupSelection.groupId : '';
   const collectionRows = (snapshot.tables[collection] || []).map(row => collection === 'receipts' ? { ...row, status: receiptStatus(snapshot, row.payment_id) } : row)
-    .filter(row => (!contextual || inDossier(row)) && (section !== 'acad_schedule' || collection !== 'sessions' || !scheduleGroupId || sessionParticipants(snapshot, row).some(participant => participant.group_id === scheduleGroupId)));
+    .filter(row => (!contextual || inDossier(row))
+      && (section !== 'acad_schedule' || collection !== 'sessions' || (!['ANNULE', 'REPORTE'].includes(String(row.status || '')) && (!scheduleGroupId || sessionParticipants(snapshot, row).some(participant => participant.group_id === scheduleGroupId)))));
   const rows = collectionRows.filter(row => (!dateKey || ((!start || String(row[dateKey] || '').slice(0, 10) >= start) && (!end || (!!row[dateKey] && String(row[dateKey]).slice(0, 10) <= end))))
     && Object.entries(row).some(([key, value]) => connectedRecordValue(collection, key, value, snapshot).toLocaleLowerCase('fr').includes(query.toLocaleLowerCase('fr'))));
   const showExport = rows.length > 0 && (section === 'fin_reports' || rows.length > 25);
