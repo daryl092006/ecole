@@ -67,6 +67,7 @@ function ScheduleManager() {
   const portal = usePortal();
   const params = useSearchParams();
   const requestedComponent = params.get('matiere') || '';
+  const requestedSubject = params.get('sujet') || '';
   const requestedGroup = params.get('groupe') || '';
   const requestedAssignment = params.get('affectation') || '';
   const openedRequest = useRef('');
@@ -105,17 +106,18 @@ function ScheduleManager() {
   }, [activeRole, academicYearSelection, reload]);
 
   useEffect(() => {
-    const request = `${activeRole}:${academicYearSelection}:${requestedComponent}:${requestedGroup}:${requestedAssignment}`;
+    const request = `${activeRole}:${academicYearSelection}:${requestedComponent}:${requestedSubject}:${requestedGroup}:${requestedAssignment}`;
     if (!directory?.canCreate || openedRequest.current === request) return;
     const assignment = directory.assignments.find(row => row.id === requestedAssignment);
     const hasGroup = Boolean(requestedGroup && directory.groups.some(row => row.id === requestedGroup));
-    if (!assignment && !hasGroup && (!requestedComponent || !directory.components.some(row => row.id === requestedComponent))) return;
+    const hasSubject = Boolean(requestedSubject && directory.components.some(row => row.subjectId === requestedSubject));
+    if (!assignment && !hasGroup && !hasSubject && (!requestedComponent || !directory.components.some(row => row.id === requestedComponent))) return;
     openedRequest.current = request; setDetail(null); setSaveError('');
     setCadence('single');
     setSelectedDates([]);
     setForm({ ...blank(), assignmentId: assignment?.id || '', mode: assignment ? params.get('mode') === 'EN_LIGNE' ? 'EN_LIGNE' : 'PAPIER' : 'COURS' });
     setOperation({ action: 'create_session' });
-  }, [directory, requestedComponent, requestedGroup, requestedAssignment, activeRole, academicYearSelection, params]);
+  }, [directory, requestedComponent, requestedSubject, requestedGroup, requestedAssignment, activeRole, academicYearSelection, params]);
 
   const multiSlots = useMemo(() => {
     if (cadence !== 'multi' || !multiStartTime || !multiEndTime || multiEndTime <= multiStartTime) return [];
@@ -610,7 +612,14 @@ function ScheduleManager() {
             directory={directory}
             assignmentId={form.assignmentId}
             initialGroupId={requestedGroup || groupId}
-            initialComponentId={params.get('matiere') || ''}
+            initialComponentId={
+              requestedComponent
+              || (requestedSubject
+                ? directory.components.find(component => component.subjectId === requestedSubject && (!requestedGroup || directory.groups.some(g => g.id === requestedGroup && g.offeringIds.some(oid => directory.offerings.some(o => o.id === oid && o.curriculumId === component.curriculumId)))))?.id
+                  || directory.components.find(component => component.subjectId === requestedSubject)?.id
+                  || ''
+                : '')
+            }
             canAssign={portal.perms.permissions.includes('academic.assignment.manage')}
             onChange={id => setForm({ ...form, assignmentId: id, roomId: '' })}
             onAssign={setAssigning}

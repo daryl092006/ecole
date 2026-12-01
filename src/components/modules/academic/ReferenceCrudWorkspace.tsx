@@ -7,7 +7,7 @@ import LoadingState from '@/components/ui/LoadingState';
 import CatalogTaskDialog from './CatalogTaskDialog';
 import AnnualOfferingList from './AnnualOfferingList';
 import { annualOfferingLabel, annualOfferingProposals, groupAnnualOfferings, offeringVariantKey, type AnnualOfferingGroup, type AnnualOfferingVariant } from '@/services/annualOfferingService';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { YEAR_STATUS_LABELS, type YearStatus } from '@/types/academicYearContext';
 import AcademicYearLifecycle from './AcademicYearLifecycle';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -281,7 +281,13 @@ function ReferenceCrudContent({
 }) {
   const portal = usePortal(); const { activeRole } = portal;
   const drawer = useDrawer();
+  const router = useRouter();
   const searchParams = useSearchParams();
+  const requestedAction = searchParams.get('action');
+  const returnTo = searchParams.get('retour');
+  const returnGroupId = searchParams.get('groupe') || '';
+  const requestedCurriculumId = searchParams.get('curriculum') || '';
+  const autoOpenedCreateRef = useRef('');
   const Editor = setup ? InlineSubView : WorkPage;
   const choices = CRUD_SECTIONS[section].filter(key => !!setup || !['academic_offerings', 'groups', 'group_offerings', 'annual_fee_schedules', 'annual_payment_channels'].includes(key));
   const [collection, setCollection] = useState(setup?.collection || choices[0]);
@@ -380,6 +386,18 @@ function ReferenceCrudContent({
         setSelected(null); setSourceRowId(undefined); setDialog('create'); setSaveError('');
         setReason(`Création dans ${loadedSpec.title.toLocaleLowerCase('fr')}`);
         setForm({ ...completeRelations(collection, result, initialValues(loadedSpec.fields, result, setupYearId || '', setupCategory)), ...setup?.contextValues });
+      } else if (canEdit && !setupYearId && !setup?.editId && requestedAction === 'create') {
+        const openKey = `${collection}:${requestedCurriculumId}:${returnGroupId}`;
+        if (autoOpenedCreateRef.current !== openKey) {
+          autoOpenedCreateRef.current = openKey;
+          const baseForm = completeRelations(collection, result, initialValues(loadedSpec.fields, result, '', undefined));
+          const matchingSemester = collection === 'subjects' && requestedCurriculumId
+            ? (result.tables.curriculum_semesters || []).find(row => !row.archived_at && row.curriculum_id === requestedCurriculumId && result.tables.curricula?.some(curriculum => curriculum.id === row.curriculum_id && curriculum.status === 'DRAFT' && !curriculum.archived_at))
+            : undefined;
+          setSelected(null); setSourceRowId(undefined); setDialog('create'); setSaveError('');
+          setReason(`Création dans ${loadedSpec.title.toLocaleLowerCase('fr')}`);
+          setForm({ ...baseForm, ...(matchingSemester ? { semester_id: matchingSemester.id } : {}) });
+        }
       }
       if (setup?.editId && !editing) throw new Error('L’élément à modifier est introuvable. Fermez ce formulaire et actualisez les données.');
       const source = pendingResume.current;
@@ -390,7 +408,7 @@ function ReferenceCrudContent({
       }
     }).catch(cause => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : 'Chargement impossible.'); });
     return () => controller.abort();
-  }, [collection, activeRole, retry, setupYearId, setupCategory, forceCreate, canEdit, dismissPrefilled, effectivePrefilledItems.length, setup?.prefilledItems, setup?.editId, setup?.contextValues]);
+  }, [collection, activeRole, retry, setupYearId, setupCategory, forceCreate, canEdit, dismissPrefilled, effectivePrefilledItems.length, setup?.prefilledItems, setup?.editId, setup?.contextValues, requestedAction, requestedCurriculumId, returnGroupId]);
   const sourceTable = Object.entries(HISTORY_CRUD_TABLES).find(([, target]) => target === collection)?.[0];
   const sources = !setup && portal.history.enabled && sourceTable ? (portal.history.catalog?.references[sourceTable] || []).filter(row => !data?.historyLinks?.some(link => link.sourceRowId === row.id)) : [];
   const sourceById = new Map(sources.map(source => [`source:${source.id}`, source]));
@@ -818,7 +836,13 @@ function ReferenceCrudContent({
           setRetry(value => value + 1);
           portal.refreshCampus();
           if (setup) setup.onSaved(result.id);
-          else {
+          else if (returnTo === 'emploi-du-temps' && dialog === 'create') {
+            const nextParams = new URLSearchParams();
+            if (returnGroupId) nextParams.set('groupe', returnGroupId);
+            if (collection === 'subjects' && result.id) nextParams.set('sujet', result.id);
+            const qs = nextParams.toString();
+            router.push(qs ? `/academique/emploi-du-temps?${qs}` : '/academique/emploi-du-temps');
+          } else {
             portal.history.retry();
           }
         }).catch(cause => setSaveError(cause instanceof Error ? cause.message : 'Enregistrement impossible.')).finally(() => setSaving(false));
@@ -826,6 +850,9 @@ function ReferenceCrudContent({
         {collection === 'programs' && <p className="cell-sub">Catalogue général · toutes les années</p>}
 
         {setup && <p className="cell-sub">Après la saisie, vérifiez le récapitulatif puis confirmez pour enregistrer.</p>}
+        {!setup && returnTo === 'emploi-du-temps' && dialog === 'create' && (
+          <p className="info-box mb-1">Après enregistrement, vous serez automatiquement redirigé vers la programmation du cours.</p>
+        )}
         {setup?.yearId && collection !== 'programs' && <p><strong>Année : {setup.yearName}</strong>{setup.category && ` · ${setup.category === 'INSCRIPTION' ? 'Frais d’inscription' : 'Frais de scolarité'}`}</p>}
         {sourceRowId && <p>Complétez les champs officiels manquants. L’original restera conservé.</p>}
         {preparingAnnualFees && !sourceRowId && dialog !== 'archive' && (data.tables.levels || []).some(level => !level.archived_at && level.active !== false) && <label className="form-group">Niveau (facultatif)<select className="select-input" value={form.level_id || ''} onChange={event => setForm(fillRelations({ ...form, level_id: event.target.value }))}><option value="">Tous les niveaux</option>{(data.tables.levels || []).filter(level => !level.archived_at && level.active !== false).map(level => <option key={level.id} value={level.id}>{catalogLabel('levels', level, data)}</option>)}</select></label>}

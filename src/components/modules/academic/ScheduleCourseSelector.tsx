@@ -21,6 +21,13 @@ export default function ScheduleCourseSelector({ directory, assignmentId, initia
     || offerings.find(row => directory.components.some(c => c.curriculumId === row.curriculumId))
     || offerings[0];
   const assignments = directory.assignments.filter(row => row.groupId === groupId && (!offering || row.offeringId === offering.id || offerings.some(o => o.id === row.offeringId)) && row.componentId === component?.id && directory.teachers.some(teacher => teacher.id === row.teacherId && teacher.active));
+  const createSubjectHref = `/academique/referentiel?${new URLSearchParams({
+    collection: 'subjects',
+    action: 'create',
+    retour: 'emploi-du-temps',
+    ...(groupId ? { groupe: groupId } : {}),
+    ...(offering?.curriculumId ? { curriculum: offering.curriculumId } : {}),
+  }).toString()}`;
 
   return (
     <fieldset>
@@ -60,6 +67,13 @@ export default function ScheduleCourseSelector({ directory, assignmentId, initia
               onChange(nextAss.length === 1 ? nextAss[0].id : '');
             }}
           />
+          {group && (
+            <div className="mt-1">
+              <Link className="btn btn-sm btn-outline" href={createSubjectHref}>
+                + Créer une matière
+              </Link>
+            </div>
+          )}
         </div>
       </div>
       {group && !components.length && (
