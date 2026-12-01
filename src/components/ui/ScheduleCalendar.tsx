@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import SecondaryDetails from './SecondaryDetails';
 
 export interface CalendarSession {
@@ -49,6 +49,8 @@ export default function ScheduleCalendar({
   onSelect: (id: string) => void;
   period?: { id: string; starts_on: string; ends_on: string };
 }) {
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const optionsId = useId();
   const validPeriod =
     !period ||
     (/^\d{4}-\d{2}-\d{2}$/.test(period.starts_on) &&
@@ -245,25 +247,6 @@ export default function ScheduleCalendar({
               >
                 Semaine →
               </button>
-              <button
-                type="button"
-                className="btn btn-outline"
-                disabled={!inPeriod(todayStr)}
-                onClick={jumpToToday}
-              >
-                Aujourd’hui
-              </button>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}>
-                <span>Aller au :</span>
-                <input
-                  className="input"
-                  type="date"
-                  min={period?.starts_on}
-                  max={period?.ends_on}
-                  value={currentWeekMondayStr}
-                  onChange={e => jumpToDate(e.target.value)}
-                />
-              </label>
             </>
           ) : (
             <>
@@ -288,58 +271,54 @@ export default function ScheduleCalendar({
               >
                 Mois →
               </button>
-              <button
-                type="button"
-                className="btn btn-outline"
-                disabled={!inPeriod(todayStr)}
-                onClick={() => setSelectedMonth(clampMonth(todayStr.slice(0, 7)))}
-              >
-                Aujourd’hui
-              </button>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}>
-                <span>Mois :</span>
-                <input
-                  className="input"
-                  type="month"
-                  min={lower}
-                  max={upper}
-                  value={selectedMonth}
-                  onChange={e => setSelectedMonth(clampMonth(e.target.value))}
-                />
-              </label>
             </>
           )}
         </div>
 
-        {/* View Switcher: Semaine / Mois / Liste */}
-        <div className="timetable-view-switcher" role="radiogroup" aria-label="Mode d'affichage">
-          <button
-            type="button"
-            className={`timetable-view-btn ${viewMode === 'week' ? 'active' : ''}`}
-            onClick={() => setViewMode('week')}
-            role="radio"
-            aria-checked={viewMode === 'week'}
-          >
-            Semaine (Grille)
+        <button type="button" className="btn btn-outline calendar-options-toggle" aria-expanded={optionsOpen} aria-controls={optionsId} onClick={() => setOptionsOpen(open => !open)}>
+          Options du calendrier
+        </button>
+        <div id={optionsId} className={`calendar-view-options${optionsOpen ? ' is-open' : ''}`}>
+          <button type="button" className="btn btn-outline" disabled={!inPeriod(todayStr)}
+            onClick={() => viewMode === 'week' ? jumpToToday() : setSelectedMonth(clampMonth(todayStr.slice(0, 7)))}>
+            Aujourd’hui
           </button>
-          <button
-            type="button"
-            className={`timetable-view-btn ${viewMode === 'month' ? 'active' : ''}`}
-            onClick={() => setViewMode('month')}
-            role="radio"
-            aria-checked={viewMode === 'month'}
-          >
-            Mois
-          </button>
-          <button
-            type="button"
-            className={`timetable-view-btn ${viewMode === 'list' ? 'active' : ''}`}
-            onClick={() => setViewMode('list')}
-            role="radio"
-            aria-checked={viewMode === 'list'}
-          >
-            Liste
-          </button>
+          <label className="calendar-date-control">
+            {viewMode === 'week' ? 'Aller au :' : 'Mois :'}
+            <input className="input" type={viewMode === 'week' ? 'date' : 'month'}
+              min={viewMode === 'week' ? period?.starts_on : lower} max={viewMode === 'week' ? period?.ends_on : upper}
+              value={viewMode === 'week' ? currentWeekMondayStr : selectedMonth}
+              onChange={event => viewMode === 'week' ? jumpToDate(event.target.value) : setSelectedMonth(clampMonth(event.target.value))} />
+          </label>
+          <div className="timetable-view-switcher" role="radiogroup" aria-label="Mode d'affichage">
+            <button
+              type="button"
+              className={`timetable-view-btn ${viewMode === 'week' ? 'active' : ''}`}
+              onClick={() => setViewMode('week')}
+              role="radio"
+              aria-checked={viewMode === 'week'}
+            >
+              Semaine
+            </button>
+            <button
+              type="button"
+              className={`timetable-view-btn ${viewMode === 'month' ? 'active' : ''}`}
+              onClick={() => setViewMode('month')}
+              role="radio"
+              aria-checked={viewMode === 'month'}
+            >
+              Mois
+            </button>
+            <button
+              type="button"
+              className={`timetable-view-btn ${viewMode === 'list' ? 'active' : ''}`}
+              onClick={() => setViewMode('list')}
+              role="radio"
+              aria-checked={viewMode === 'list'}
+            >
+              Liste
+            </button>
+          </div>
         </div>
       </div>
 
@@ -407,6 +386,7 @@ export default function ScheduleCalendar({
           <div className="timetable-mobile-days" aria-label="Séances de la semaine">
             {visibleDays.map(day => {
               const daySessions = weekSessions.filter(s => s.start.slice(0, 10) === day.dateStr);
+              if (!daySessions.length) return null;
               return (
                 <article key={day.dateStr} className="timetable-mobile-day">
                   <h3 className="timetable-mobile-day-title">
@@ -415,13 +395,7 @@ export default function ScheduleCalendar({
                     {day.isToday && ' (Aujourd’hui)'}
                   </h3>
                   <div className="timetable-mobile-day-body">
-                    {daySessions.length > 0 ? (
-                      daySessions.map(renderSessionCard)
-                    ) : (
-                      <p style={{ color: '#94a3b8', fontSize: '0.85rem', margin: '0.35rem 0' }}>
-                        Aucun cours programmé ce jour.
-                      </p>
-                    )}
+                    {daySessions.map(renderSessionCard)}
                   </div>
                 </article>
               );

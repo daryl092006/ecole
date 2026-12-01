@@ -6423,3 +6423,18 @@ form > .btn-group > button[type="submit"].btn-primary:last-child { margin-inline
   .attendance-session-banner { flex-direction: column; align-items: stretch; }
   .attendance-header-actions > .btn { flex: 1 1 140px; justify-content: center; }
 }
+
+.calendar-date-control { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; }
+.calendar-options-toggle { display: none; }
+.calendar-view-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 768px) {
+  .calendar-filter-bar .schedule-group-filter { display: grid; grid-template-columns: 1fr; gap: 4px; }
+  .calendar-filter-bar .schedule-group-filter > p { padding: 0; font-size: .8rem; }
+  .timetable-toolbar { display: grid; gap: 8px; }
+  .timetable-nav-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .timetable-nav-controls .timetable-week-header { grid-column: 1 / -1; grid-row: 1; }
+  .timetable-nav-controls > button, .calendar-options-toggle { min-height: 44px; }
+  .calendar-options-toggle { display: inline-flex; justify-self: start; }
+  .calendar-view-options { display: none; }
+  .calendar-view-options.is-open { display: flex; }
+}

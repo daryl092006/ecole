@@ -85,6 +85,8 @@ for (const width of [768, 769, 1025]) {
     await expect(row).toHaveCSS('display', mobile ? 'block' : 'table-row');
     await page.goto('/academique/emploi-du-temps');
     await expect(page.locator('main .loading-state:visible')).toHaveCount(0);
+    const options = page.getByRole('button', { name: 'Options du calendrier' });
+    if (await options.isVisible()) await options.click();
     await page.getByRole('radio', { name: 'Mois', exact: true }).click();
     await expect(page.locator('.schedule-calendar-scroll')).toBeVisible({ visible: !mobile });
     await expect(page.locator('.schedule-calendar-list')).toBeVisible({ visible: mobile });

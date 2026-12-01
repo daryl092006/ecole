@@ -206,7 +206,15 @@ test('Programmer un cours : affecter un enseignant ici puis enregistrer le crén
   expect(fixture.transactions).toHaveLength(1);
   expect(fixture.transactions[0][0].record).toMatchObject({ assignment_id: createdId, teacher_id: uuid(21) });
 });
+async function openCalendarOptions(page: Page) {
+  const toggle = page.getByRole('button', { name: 'Options du calendrier', exact: true });
+  if ((page.viewportSize()?.width || 0) <= 768) {
+    await expect(toggle).toBeVisible();
+    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  }
+}
 const selectInitial = async (page: Page) => {
+  await openCalendarOptions(page);
   await page.getByRole('radio', { name: 'Liste', exact: true }).click();
   await page.getByLabel('Mois :', { exact: true }).fill('2026-10');
   await page.locator('.calendar-list-day').filter({ has: page.locator('time[datetime="2026-10-20"]') })
@@ -214,6 +222,7 @@ const selectInitial = async (page: Page) => {
 };
 async function expectSinglePlanning(page: Page) {
   await expect(page.locator('.timetable-toolbar')).toHaveCount(1);
+  await openCalendarOptions(page);
   await page.getByRole('radio', { name: 'Mois', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Source de l’emploi du temps', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Archives importées', exact: true })).toHaveCount(0);
@@ -270,6 +279,7 @@ for (const readOnly of [false, true]) for (const width of [390, 1440]) test(`Cha
     const loaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/campus' && response.request().headers()['x-escen-year'] === value);
     await year.selectOption(value);
     await loaded;
+    await openCalendarOptions(page);
     await page.getByRole('radio', { name: 'Mois', exact: true }).click();
     await expect(page.getByLabel('Mois :', { exact: true })).toHaveAttribute('min', month);
     await expectSinglePlanning(page);
@@ -302,12 +312,13 @@ for (const readOnly of [false, true]) for (const width of [390, 1440]) test(`Pla
   const group = page.getByRole('combobox', { name: 'Groupe', exact: true });
   await expect(group).toBeVisible();
   await expect(page.locator('.timetable-toolbar')).toHaveCount(1);
+  await openCalendarOptions(page);
   await page.getByRole('radio', { name: 'Liste', exact: true }).click();
   await page.getByLabel('Mois :', { exact: true }).fill('2026-10');
   await group.selectOption(id.group);
   await expect(page.locator('.timetable-card:visible')).toHaveCount(1);
   await expect(page.locator('.timetable-card:visible')).toContainText('Groupe 1');
-  if (!readOnly) await expect(page.getByText('Séances annulées ou reportées', { exact: true })).toHaveCount(0);
+  if (!readOnly) await expect(page.getByRole('button', { name: /^Séances annulées ou reportées/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Mois suivant', exact: true }).click();
   await expect(group).toHaveValue(id.group);
   await page.getByRole('button', { name: 'Mois précédent', exact: true }).click();
@@ -316,7 +327,7 @@ for (const readOnly of [false, true]) for (const width of [390, 1440]) test(`Pla
   await group.selectOption(id.otherGroup);
   await expect(page.locator('.timetable-card:visible')).toHaveCount(1);
   if (!readOnly) {
-    await expect(page.getByText('Séances annulées ou reportées', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Séances annulées ou reportées/ })).toBeVisible();
     await group.selectOption(id.otherSiteGroup);
     await expect(page.locator('.timetable-card:visible')).toHaveCount(0);
     await expect(page.locator('.timetable-toolbar')).toHaveCount(1);
@@ -361,6 +372,7 @@ for (const width of [360, 390, 1440]) test(`Séance : créer, modifier, déplace
   
   await confirm(dialog);
   const selectMoved = async () => {
+    await openCalendarOptions(page);
     await page.getByRole('radio', { name: 'Liste', exact: true }).click();
     await page.getByLabel('Mois :', { exact: true }).fill('2026-10');
     await page.locator('.timetable-card:visible').filter({ hasText: '10:00 – 12:00' }).filter({ hasText: 'Groupe 1' }).click();
@@ -378,7 +390,7 @@ for (const width of [360, 390, 1440]) test(`Séance : créer, modifier, déplace
   await confirm(dialog);
   expect(fixture.transactions).toHaveLength(5);
   expect(fixture.snapshot.tables.sessions.find(session => session.id === uuid(970))).toMatchObject({ status: 'ANNULE', replacement_teacher_id: uuid(21), room_id: uuid(951) });
-  await page.getByText('Séances annulées ou reportées', { exact: true }).click();
+  await page.getByRole('button', { name: /^Séances annulées ou reportées/ }).click();
   await expect(page.getByRole('button', { name: /20\/10\/2026.*ANNULE/ })).toBeVisible();
 });
 
@@ -614,4 +626,22 @@ test('Fiche de gestion : rejoindre en salle puis consulter le replay à la fin d
   await page.clock.fastForward('01:00');
   await expect(dialog.getByRole('link', { name: 'Rejoindre' })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Voir l’enregistrement' })).toBeEnabled();
+});
+
+test('Téléphone : les deux semaines sur une ligne, options de date repliées', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await connectedSchedule(page);
+  await page.goto('/academique/emploi-du-temps');
+  const previous = page.getByRole('button', { name: 'Semaine précédente' });
+  const next = page.getByRole('button', { name: 'Semaine suivante' });
+  const options = page.getByRole('button', { name: 'Options du calendrier' });
+  await expect(options).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByLabel('Aller au :')).toBeHidden();
+  expect(Math.abs((await previous.boundingBox())!.y - (await next.boundingBox())!.y)).toBeLessThan(2);
+  await options.click();
+  await page.getByLabel('Aller au :').fill('2026-10-20');
+  await options.click();
+  await expect(page.locator('.timetable-mobile-days .timetable-card')).toHaveCount(1);
+  await expect(page.locator('.timetable-mobile-day')).toHaveCount(1);
+  await page.screenshot({ path: 'tmp/screenshots/workspace-layout/planning-mobile-semaine.png' });
 });
