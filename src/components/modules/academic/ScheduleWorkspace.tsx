@@ -15,6 +15,7 @@ import ScheduleCalendar from '@/components/ui/ScheduleCalendar';
 import ScheduleDatePicker from '@/components/ui/ScheduleDatePicker';
 import ScheduleGroupFilter from '@/components/ui/ScheduleGroupFilter';
 import SecondaryDetails from '@/components/ui/SecondaryDetails';
+import SearchableSelect from '@/components/ui/SearchableSelect';
 import WorkPage from '@/components/ui/WorkPage';
 import ReviewedForm, { type ReviewField } from '@/components/ui/ReviewedForm';
 import DrawerActions from '@/components/ui/DrawerActions';
@@ -44,11 +45,10 @@ const titles: Record<Action, string> = {
 const QUICK_TIME_PRESETS = [
   { label: '08:00 – 10:00', start: '08:00', end: '10:00' },
   { label: '10:00 – 12:00', start: '10:00', end: '12:00' },
-  { label: '08:00 – 12:00', start: '08:00', end: '12:00' },
   { label: '14:00 – 16:00', start: '14:00', end: '16:00' },
   { label: '16:00 – 18:00', start: '16:00', end: '18:00' },
-  { label: '14:00 – 18:00', start: '14:00', end: '18:00' },
-  { label: 'Journée (08:00 – 17:00)', start: '08:00', end: '17:00' },
+  { label: '18:30 – 20:30', start: '18:30', end: '20:30' },
+  { label: '18:30 – 21:00', start: '18:30', end: '21:00' },
 ] as const;
 
 // The institution uses Africa/Lome (UTC). Keep input and review independent of browser timezone.
@@ -91,11 +91,8 @@ function ScheduleManager() {
   const [sharedGroupIds, setSharedGroupIds] = useState<string[]>([]);
   const [sharedComponentId, setSharedComponentId] = useState('');
   const [sharedTeacherId, setSharedTeacherId] = useState('');
-  const [sharedSubjectQuery, setSharedSubjectQuery] = useState('');
-  const [sharedTeacherQuery, setSharedTeacherQuery] = useState('');
   const [multiStartTime, setMultiStartTime] = useState('08:00');
   const [multiEndTime, setMultiEndTime] = useState('12:00');
-  const normalizeSearch = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 
   useEffect(() => {
@@ -154,8 +151,6 @@ function ScheduleManager() {
     setSharedGroupIds(requestedGroup ? [requestedGroup] : groupId ? [groupId] : []);
     setSharedComponentId(requestedComponent || '');
     setSharedTeacherId('');
-    setSharedSubjectQuery('');
-    setSharedTeacherQuery('');
     setContactDraft({ teacherId: '', email: '' }); setContactStep(false); setContactMessage('');
     setCadence('single');
     setSelectedDates([]);
@@ -658,149 +653,87 @@ function ScheduleManager() {
                 </p>
               )}
             </fieldset>
-            <div className="form-group">
-              <label className="form-label" htmlFor="shared-course-subject-select">Matière du cours</label>
-              <input
-                type="search"
-                aria-label="Rechercher une matière"
-                className="input mb-1"
-                placeholder="Rechercher une matière par nom ou code…"
-                disabled={sharedGroupIds.length < 2}
-                value={sharedSubjectQuery}
-                onChange={event => {
-                  const nextQuery = event.target.value;
-                  setSharedSubjectQuery(nextQuery);
-                  const norm = normalizeSearch(nextQuery);
-                  if (norm) {
-                    const match = sharedAvailableComponents.find(row => normalizeSearch(row.label).includes(norm));
-                    if (match && match.id !== sharedComponentId) {
-                      setSharedComponentId(match.id);
-                      const matchingAssign = directory.assignments.find(a => {
-                        const comp = directory.components.find(c => c.id === a.componentId);
-                        return sharedGroupIds.includes(a.groupId) && comp && (comp.subjectId === match.subjectId || comp.id === match.id) && directory.teachers.some(t => t.id === a.teacherId && t.active);
-                      }) || directory.assignments.find(a => {
-                        const comp = directory.components.find(c => c.id === a.componentId);
-                        return comp && (comp.subjectId === match.subjectId || comp.id === match.id) && directory.teachers.some(t => t.id === a.teacherId && t.active);
-                      });
-                      if (matchingAssign) setSharedTeacherId(matchingAssign.teacherId);
-                    }
-                  }
-                }}
-              />
-              <select
-                id="shared-course-subject-select"
-                aria-label="Matière du cours"
-                className="select-input"
-                required
-                disabled={sharedGroupIds.length < 2}
-                value={sharedComponentId}
-                onChange={event => {
-                  const nextCompId = event.target.value;
-                  setSharedComponentId(nextCompId);
-                  const nextComp = directory.components.find(c => c.id === nextCompId);
-                  const matchingAssign = directory.assignments.find(a => {
-                    const comp = directory.components.find(c => c.id === a.componentId);
-                    return (
-                      sharedGroupIds.includes(a.groupId) &&
-                      comp &&
-                      nextComp &&
-                      (comp.subjectId === nextComp.subjectId || comp.id === nextComp.id) &&
-                      directory.teachers.some(t => t.id === a.teacherId && t.active)
-                    );
-                  }) || directory.assignments.find(a => {
-                    const comp = directory.components.find(c => c.id === a.componentId);
-                    return (
-                      comp &&
-                      nextComp &&
-                      (comp.subjectId === nextComp.subjectId || comp.id === nextComp.id) &&
-                      directory.teachers.some(t => t.id === a.teacherId && t.active)
-                    );
-                  });
-                  if (matchingAssign) setSharedTeacherId(matchingAssign.teacherId);
-                }}
-              >
-                <option value="">{sharedGroupIds.length < 2 ? 'Cochez d’abord au moins 2 groupes' : 'Choisir une matière'}</option>
-                {sharedAvailableComponents
-                  .filter(row => !normalizeSearch(sharedSubjectQuery) || row.id === sharedComponentId || normalizeSearch(row.label).includes(normalizeSearch(sharedSubjectQuery)))
-                  .map(row => (
-                    <option key={row.id} value={row.id}>{row.label}</option>
-                  ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="shared-course-teacher-select">Enseignant du cours</label>
-              <input
-                type="search"
-                aria-label="Rechercher un enseignant"
-                className="input mb-1"
-                placeholder="Rechercher un enseignant par nom…"
-                disabled={sharedGroupIds.length < 2 || !sharedComponentId}
-                value={sharedTeacherQuery}
-                onChange={event => {
-                  const nextQuery = event.target.value;
-                  setSharedTeacherQuery(nextQuery);
-                  const norm = normalizeSearch(nextQuery);
-                  if (norm) {
-                    const sortedTeachers = directory.teachers
-                      .filter(teacher => teacher.active)
-                      .sort((a, b) => Number(sharedSubjectAssignedTeacherIds.has(b.id)) - Number(sharedSubjectAssignedTeacherIds.has(a.id)) || a.name.localeCompare(b.name, 'fr'));
-                    const match = sortedTeachers.find(t => normalizeSearch(t.name).includes(norm));
-                    if (match && match.id !== sharedTeacherId) setSharedTeacherId(match.id);
-                  }
-                }}
-              />
-              <select
-                id="shared-course-teacher-select"
-                aria-label="Enseignant du cours"
-                className="select-input"
-                required
-                disabled={sharedGroupIds.length < 2 || !sharedComponentId}
-                value={sharedTeacherId}
-                onChange={event => setSharedTeacherId(event.target.value)}
-              >
-                <option value="">Choisir l’enseignant</option>
-                {directory.teachers
-                  .filter(teacher => teacher.active && (!normalizeSearch(sharedTeacherQuery) || teacher.id === sharedTeacherId || normalizeSearch(teacher.name).includes(normalizeSearch(sharedTeacherQuery))))
-                  .sort((a, b) => Number(sharedSubjectAssignedTeacherIds.has(b.id)) - Number(sharedSubjectAssignedTeacherIds.has(a.id)) || a.name.localeCompare(b.name, 'fr'))
-                  .map(teacher => (
-                    <option key={teacher.id} value={teacher.id}>
-                      {teacher.name}{sharedSubjectAssignedTeacherIds.has(teacher.id) ? ' · Affecté à cette matière' : ''}
-                    </option>
-                  ))}
-              </select>
+            <div className="form-grid">
+              <div className="form-group">
+                <label className="form-label" htmlFor="shared-course-subject-select">Matière du cours</label>
+                <SearchableSelect
+                  id="shared-course-subject-select"
+                  label="Matière du cours"
+                  required
+                  disabled={sharedGroupIds.length < 2}
+                  placeholder={sharedGroupIds.length < 2 ? 'Cochez d’abord au moins 2 groupes' : 'Choisir une matière'}
+                  searchPlaceholder="Rechercher par nom ou code…"
+                  value={sharedComponentId}
+                  options={sharedAvailableComponents.map(row => ({ value: row.id, label: row.label }))}
+                  onChange={nextCompId => {
+                    setSharedComponentId(nextCompId);
+                    const nextComp = directory.components.find(c => c.id === nextCompId);
+                    const matchingAssign = directory.assignments.find(a => {
+                      const comp = directory.components.find(c => c.id === a.componentId);
+                      return (
+                        sharedGroupIds.includes(a.groupId) &&
+                        comp &&
+                        nextComp &&
+                        (comp.subjectId === nextComp.subjectId || comp.id === nextComp.id) &&
+                        directory.teachers.some(t => t.id === a.teacherId && t.active)
+                      );
+                    }) || directory.assignments.find(a => {
+                      const comp = directory.components.find(c => c.id === a.componentId);
+                      return (
+                        comp &&
+                        nextComp &&
+                        (comp.subjectId === nextComp.subjectId || comp.id === nextComp.id) &&
+                        directory.teachers.some(t => t.id === a.teacherId && t.active)
+                      );
+                    });
+                    if (matchingAssign) setSharedTeacherId(matchingAssign.teacherId);
+                  }}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label" htmlFor="shared-course-teacher-select">Enseignant du cours</label>
+                <SearchableSelect
+                  id="shared-course-teacher-select"
+                  label="Enseignant du cours"
+                  required
+                  disabled={sharedGroupIds.length < 2 || !sharedComponentId}
+                  placeholder="Choisir l’enseignant"
+                  searchPlaceholder="Rechercher un enseignant…"
+                  value={sharedTeacherId}
+                  options={directory.teachers
+                    .filter(teacher => teacher.active)
+                    .sort((a, b) => Number(sharedSubjectAssignedTeacherIds.has(b.id)) - Number(sharedSubjectAssignedTeacherIds.has(a.id)) || a.name.localeCompare(b.name, 'fr'))
+                    .map(teacher => ({
+                      value: teacher.id,
+                      label: teacher.name,
+                      meta: sharedSubjectAssignedTeacherIds.has(teacher.id) ? 'Affecté à cette matière' : undefined,
+                    }))}
+                  onChange={setSharedTeacherId}
+                />
+              </div>
             </div>
           </fieldset>
         ) : (
           <div className="form-group">
             <label className="form-label" htmlFor="schedule-update-assignment-select">Affectation</label>
-            <input
-              type="search"
-              aria-label="Rechercher une affectation"
-              className="input mb-1"
-              placeholder="Rechercher par matière, enseignant ou groupe…"
-              value={sharedSubjectQuery}
-              onChange={event => setSharedSubjectQuery(event.target.value)}
-            />
-            <select
+            <SearchableSelect
               id="schedule-update-assignment-select"
-              aria-label="Affectation"
-              className="select-input"
+              label="Affectation"
               required
+              placeholder="Choisir une affectation"
+              searchPlaceholder="Rechercher par matière, enseignant ou groupe…"
               value={form.assignmentId}
-              onChange={event => setForm({ ...form, assignmentId: event.target.value, roomId: '' })}
-            >
-              <option value="">Choisir une affectation</option>
-              {directory.assignments
-                .filter(assignment => (assignment.id === current?.assignmentId || directory.teachers.some(teacher => teacher.id === assignment.teacherId && teacher.active))
-                  && (!normalizeSearch(sharedSubjectQuery) || assignment.id === form.assignmentId || normalizeSearch(assignmentName(assignment.id)).includes(normalizeSearch(sharedSubjectQuery))))
-                .map(assignment => (
-                  <option key={assignment.id} value={assignment.id}>{assignmentName(assignment.id)}</option>
-                ))}
-            </select>
+              options={directory.assignments
+                .filter(assignment => assignment.id === current?.assignmentId || directory.teachers.some(teacher => teacher.id === assignment.teacherId && teacher.active))
+                .map(assignment => ({ value: assignment.id, label: assignmentName(assignment.id) }))}
+              onChange={nextId => setForm({ ...form, assignmentId: nextId, roomId: '' })}
+            />
           </div>
         )}
-        <label className="form-group">Type de séance<select className="select-input" value={form.mode} onChange={event => setForm({ ...form, mode: event.target.value as SessionMode, roomId: '' })}><option value="COURS">Cours en présentiel</option>{!sharedCreate && <option value="PAPIER">Épreuve sur papier</option>}<option value="EN_LIGNE">En ligne</option></select></label>
-        {form.mode !== 'EN_LIGNE' && <label className="form-group">Salle prévue<select className="select-input" required disabled={sharedCreate ? (sharedGroupIds.length < 2 || !sharedComponentId || !sharedTeacherId) : !assignment} value={form.roomId} onChange={event => setForm({ ...form, roomId: event.target.value })}><option value="">Choisir une salle disponible</option>{directory.rooms.filter(room => room.available && (!room.siteId || !siteId || room.siteId === siteId)).map(room => <option key={room.id} value={room.id}>{room.name}</option>)}</select></label>}
+        <div className="form-grid">
+          <label className="form-group">Type de séance<select className="select-input" value={form.mode} onChange={event => setForm({ ...form, mode: event.target.value as SessionMode, roomId: '' })}><option value="COURS">Cours en présentiel</option>{!sharedCreate && <option value="PAPIER">Épreuve sur papier</option>}<option value="EN_LIGNE">En ligne</option></select></label>
+          {form.mode !== 'EN_LIGNE' && <label className="form-group">Salle prévue<select className="select-input" required disabled={sharedCreate ? (sharedGroupIds.length < 2 || !sharedComponentId || !sharedTeacherId) : !assignment} value={form.roomId} onChange={event => setForm({ ...form, roomId: event.target.value })}><option value="">Choisir une salle disponible</option>{directory.rooms.filter(room => room.available && (!room.siteId || !siteId || room.siteId === siteId)).map(room => <option key={room.id} value={room.id}>{room.name}</option>)}</select></label>}
+        </div>
         {form.mode === 'EN_LIGNE' && (
           <div className="form-group">
             <label className="form-label" htmlFor="schedule-meeting-url">Lien Microsoft Teams (créé automatiquement si laissé vide)</label>
@@ -886,28 +819,20 @@ function ScheduleManager() {
       {action === 'replace_teacher' && current && (
         <div className="form-group">
           <label className="form-label" htmlFor="schedule-replace-teacher-select">Remplaçant</label>
-          <input
-            type="search"
-            aria-label="Rechercher un enseignant remplaçant"
-            className="input mb-1"
-            placeholder="Rechercher un enseignant par nom…"
-            value={sharedTeacherQuery}
-            onChange={event => {
-              const nextQuery = event.target.value;
-              setSharedTeacherQuery(nextQuery);
-              const norm = normalizeSearch(nextQuery);
-              if (norm) {
-                const match = directory.teachers.find(t => t.active && t.id !== current.teacherId && normalizeSearch(t.name).includes(norm));
-                if (match) setForm({ ...form, teacherId: match.id });
-              }
-            }}
+          <SearchableSelect
+            id="schedule-replace-teacher-select"
+            label="Remplaçant"
+            placeholder={`Enseignant d’origine : ${teacherName(current.teacherId)}`}
+            searchPlaceholder="Rechercher un enseignant…"
+            value={form.teacherId}
+            options={[
+              { value: '', label: `Enseignant d’origine : ${teacherName(current.teacherId)}` },
+              ...directory.teachers
+                .filter(teacher => teacher.active && teacher.id !== current.teacherId)
+                .map(teacher => ({ value: teacher.id, label: teacher.name })),
+            ]}
+            onChange={nextId => setForm({ ...form, teacherId: nextId })}
           />
-          <select id="schedule-replace-teacher-select" aria-label="Remplaçant" className="select-input" value={form.teacherId} onChange={event => setForm({ ...form, teacherId: event.target.value })}>
-            <option value="">Enseignant d’origine : {teacherName(current.teacherId)}</option>
-            {directory.teachers
-              .filter(teacher => teacher.active && teacher.id !== current.teacherId && (!normalizeSearch(sharedTeacherQuery) || teacher.id === form.teacherId || normalizeSearch(teacher.name).includes(normalizeSearch(sharedTeacherQuery))))
-              .map(teacher => <option key={teacher.id} value={teacher.id}>{teacher.name}</option>)}
-          </select>
         </div>
       )}
       {action === 'generate_online_link' && current && (
