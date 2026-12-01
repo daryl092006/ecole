@@ -8,8 +8,8 @@ import { teacherDirectory } from '../../src/services/teacherManagementService';
 
 const systemNow = Date.now;
 test.beforeEach(async ({ page }, info) => {
-  if (info.title.startsWith('Épreuve liée :')) {
-    // These fixtures describe an exam that has not opened yet on 20 October.
+  if (info.title.startsWith('Épreuve liée :') || info.title.startsWith('Séance : programmer')) {
+    // These scenarios schedule future activities in October 2026.
     Date.now = () => Date.parse('2026-10-19T08:00:00Z');
     await page.clock.setFixedTime(new Date('2026-10-19T08:00:00Z'));
   }
@@ -337,6 +337,35 @@ for (const readOnly of [false, true]) for (const width of [390, 1440]) test(`Pla
   await expect(group).toHaveValue('');
   await expect(page.locator('.timetable-card:visible')).toHaveCount(2);
   expect(fixture.transactions).toEqual([]);
+});
+
+for (const width of [360, 390, 1440]) test(`Séance : programmer un cours par sélection et confirmer à ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  const fixture = await connectedSchedule(page);
+  await page.goto('/academique/emploi-du-temps');
+  await page.getByRole('button', { name: 'Programmer un cours', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Nouvelle séance', exact: true });
+  const plannedAssignment = fixture.snapshot.tables.teaching_assignments.find(row => row.id === id.assignment(0))!;
+  for (const [name, value] of [
+    ['Groupe du cours', plannedAssignment.group_id],
+    ['Matière du cours', plannedAssignment.component_id],
+    ['Enseignant du cours', id.assignment(0)],
+  ]) {
+    const trigger = dialog.getByRole('combobox', { name: String(name), exact: true });
+    const field = trigger.locator('..');
+    const label = await field.locator(`select option[value="${value}"]`).textContent();
+    await trigger.click();
+    await field.getByRole('option').filter({ hasText: label! }).first().click();
+    await expect(trigger).toContainText(label!);
+  }
+  await dialog.getByRole('combobox', { name: 'Salle prévue', exact: true }).selectOption(uuid(950));
+  await dialog.getByLabel('Début (heure de Lomé)', { exact: true }).fill('2026-10-21T08:00');
+  await dialog.getByLabel('Fin (heure de Lomé)', { exact: true }).fill('2026-10-21T10:00');
+
+  if (width < 768) await expect(dialog.getByRole('button', { name: 'Vérifier les informations', exact: true })).toBeInViewport();
+  await confirm(dialog);
+  expect(fixture.transactions[0][0].record).toMatchObject({ starts_at: '2026-10-21T08:00:00.000Z', room_id: uuid(950) });
+  await expect.poll(fixture.campusReads).toBeGreaterThan(1);
 });
 
 for (const width of [360, 390, 1440]) test(`Séance : créer, modifier, déplacer, remplacer et annuler à ${width}px`, async ({ page }) => {
