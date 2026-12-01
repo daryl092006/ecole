@@ -320,3 +320,7 @@ export async function saveOwnProfile(values: OwnProfileUpdateInput, role: RoleNa
     body: JSON.stringify(values),
   }));
 }
+
+export async function loadAccountConnections(role: RoleName, signal: AbortSignal): Promise<Record<string, string | null>> {
+  return readResponse(await fetch('/api/accounts/connections', { headers: await headers(role), cache: 'no-store', signal }));
+}

@@ -128,3 +128,40 @@ for (const width of [390, 1440]) {
     await captureWorkspace(page, 'personnel-dossiers');
   });
 }
+
+test('Annuaire personnel : le support filtre les comptes selon leur dernière connexion', async ({ page }) => {
+  await authenticateFixture(page);
+  await page.route('**/api/campus', route => route.fulfill({ json: snapshot }));
+  const accounts = snapshot.tables.accounts;
+  await page.route('**/api/accounts/connections', route => route.fulfill({ json: {
+    [accounts[1].id]: '2026-11-30T18:45:00Z', [accounts[2].id]: null,
+  } }));
+  await page.goto('/personnel/utilisateurs');
+  const filter = page.getByRole('combobox', { name: 'Connexion au portail', exact: true });
+  await filter.selectOption('signed');
+  await expect(page.getByRole('row').filter({ hasText: 'it@example.test' })).toContainText('18:45');
+  await expect(page.getByRole('row').filter({ hasText: 'sans-role@example.test' })).toHaveCount(0);
+  await filter.selectOption('never');
+  await expect(page.getByRole('row').filter({ hasText: 'sans-role@example.test' })).toContainText('Jamais connecté');
+});
+
+test('Annuaire personnel : dates paginées, identités liées uniquement et accès informatique global', async () => {
+  const { loadSecurityApi, securityContext } = await import('./security-fixture');
+  const data = { tables: { accounts: [{ id: 'A', auth_user_id: 'U' }, { id: 'B', auth_user_id: 'V' }, { id: 'C' }] } };
+  const pages: number[] = [];
+  const client = { rpc: async () => ({ data }), auth: { admin: { listUsers: async ({ page }: { page: number }) => {
+    pages.push(page);
+    return { data: page === 1 ? { users: [{ id: 'U', last_sign_in_at: '2026-11-30T18:45:00Z' }, { id: 'outside' }], nextPage: 2 }
+      : { users: [{ id: 'V' }], nextPage: null } };
+  } } } };
+  const get = (context: ReturnType<typeof securityContext>) => {
+    const route = loadSecurityApi('app/api/accounts/connections/route.ts', client, context) as { GET(request: Request): Promise<Response> };
+    return route.GET(new Request('http://local.test/api/accounts/connections'));
+  };
+  expect((await get(securityContext(ROLES.DG))).status).toBe(403);
+  expect((await get(securityContext(ROLES.IT, { grants: [] }))).status).toBe(403);
+  expect(pages).toEqual([]);
+  const response = await get(securityContext());
+  expect(await response.json()).toEqual({ A: '2026-11-30T18:45:00Z', B: null });
+  expect(pages).toEqual([1, 2]);
+});
