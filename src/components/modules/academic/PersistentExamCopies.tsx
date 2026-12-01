@@ -16,7 +16,8 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
   const portal = usePortal();
   const snapshot = portal.relationalSnapshot;
   const tables = snapshot.tables;
-  const [selected, setSelected] = useState('');
+  const allAttempts = (tables.exam_attempts || []).filter(row => row.evaluation_id === evaluationId && (!candidateId || row.candidate_id === candidateId));
+  const [selected, setSelected] = useState(candidateId && allAttempts.length === 1 ? String(allAttempts[0].id) : '');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'TO_GRADE' | 'GRADED' | 'IN_PROGRESS'>('ALL');
   const [questionScores, setQuestionScores] = useState<Record<string, Record<string, string>>>({});
@@ -34,8 +35,6 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
     evaluation &&
     ['BROUILLON', 'SAISIES'].includes(String(evaluation.status)) &&
     !evaluation.cancelled_at;
-
-  const allAttempts = (tables.exam_attempts || []).filter(row => row.evaluation_id === evaluationId && (!candidateId || row.candidate_id === candidateId));
 
   const attempts = allAttempts.filter(attempt => {
     const candidate = tables.evaluation_candidates?.find(row => row.id === attempt.candidate_id);

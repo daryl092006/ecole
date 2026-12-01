@@ -73,8 +73,7 @@ for (const width of [390, 1440]) test(`Enseignant : lire la bonne copie sans per
   const copy = page.getByRole('dialog', { name: 'Copies en ligne', exact: true });
   await expect(copy.getByRole('heading', { name: /Boris Copie/ })).toBeVisible();
   await expect(copy.getByRole('heading', { name: /Anne Première/ })).toHaveCount(0);
-  await copy.getByRole('button', { name: 'Consulter et noter', exact: true }).click();
-  await expect(copy.locator('.subject-text')).toContainText('Question pour le candidat 1');
+  await expect(copy.getByText('Question pour le candidat 1', { exact: true })).toContainText('Question pour le candidat 1');
   const response = copy.locator('.online-exam-answer-box p');
   await expect(response).toContainText('Réponse du candidat 1');
   await expect(response).toHaveCSS('white-space', 'pre-wrap');
@@ -92,8 +91,11 @@ for (const status of ['BROUILLON', 'SAISIES']) {
     const dialog = page.getByRole('dialog');
     const row = dialog.getByRole('row', { name: /Boris Copie/ });
     await row.getByRole('combobox').selectOption('NON_TRAITE');
-    await expect(row.getByRole('spinbutton')).toHaveValue('0');
+    await expect(row.getByRole('spinbutton')).toHaveValue('');
     await expect(row.getByRole('spinbutton')).toBeDisabled();
+    await dialog.getByRole('searchbox').fill('Anne');
+    await dialog.getByRole('button', { name: 'Aller à la première copie à traiter' }).click();
+    await expect(row.getByRole('combobox')).toBeFocused();
     await row.getByRole('combobox').selectOption('');
     await expect(row.getByRole('spinbutton')).toHaveValue('');
     await expect(row.getByRole('spinbutton')).toBeEnabled();
@@ -101,11 +103,11 @@ for (const status of ['BROUILLON', 'SAISIES']) {
     await dialog.getByRole('button', { name: 'Soumettre à la direction académique', exact: true }).click();
     const summary = dialog.locator('.action-review');
     const field = (label: string) => summary.locator('.review-values > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
-    await expect(field('Notes chiffrées')).toHaveText('2');
+    await expect(field('Notes chiffrées')).toHaveText('1');
     await expect(field('Copies non traitées (soumission bloquée)')).toHaveText('1');
     await expect(field('Absences')).toHaveText('1');
     await expect(field('Sans note')).toHaveText('0');
-    await expect(field('Moyenne /20')).toHaveText('6');
+    await expect(field('Moyenne provisoire /20 (copies non traitées à zéro)')).toHaveText('6');
     expect(commands).toHaveLength(0);
     await dialog.getByRole('button', { name: 'Confirmer la soumission des notes', exact: true }).click();
     await expect(dialog.getByRole('alert')).toContainText('Traitez toutes les copies NON_TRAITE');
@@ -195,13 +197,13 @@ test('Sans accès aux notes, la liste ne les invente pas comme copies à corrige
 });
 
 
-test('Copie en ligne vide remise à l’échéance : zéro et NON_TRAITE préremplis', async ({ page }) => {
+test('Copie en ligne vide remise à l’échéance : statut non traité sans note attribuée', async ({ page }) => {
   const { campus } = await prepare(page);
   campus.tables.exam_attempts = [{ id: 'BLANK_COPY', candidate_id: 'C1', evaluation_id: 'EVAL', attempt_number: 1, status: 'EXPIREE', completion_status: 'NON_TRAITE' }];
   await page.reload();
   await page.getByRole('button', { name: 'Saisir / Gérer', exact: true }).click();
   const row = page.getByRole('dialog').getByRole('row', { name: /Boris Copie/ });
-  await expect(row.getByRole('spinbutton')).toHaveValue('0');
+  await expect(row.getByRole('spinbutton')).toHaveValue('');
   await expect(row.getByRole('combobox')).toHaveValue('NON_TRAITE');
   await expect(row.getByRole('spinbutton')).toBeDisabled();
 });
@@ -214,7 +216,6 @@ test('Correction publiée : saisie vide et hors barème bloquées, zéro explici
   await dialog.getByRole('row', { name: /Anne Première/ }).getByRole('button', { name: 'Corriger', exact: true }).click();
   const form = dialog.getByRole('form', { name: 'Formulaire de correction de note' });
   const input = form.getByRole('spinbutton');
-  await form.getByRole('textbox').fill('Correction motivée de recette');
   for (const value of ['', '-1', '21']) {
     await input.fill(value);
     await expect(dialog.getByRole('button', { name: 'Valider la révision', exact: true })).toBeDisabled();

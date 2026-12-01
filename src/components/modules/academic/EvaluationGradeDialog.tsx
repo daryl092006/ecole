@@ -165,6 +165,10 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
   const absenceCount = summaryRows.filter(item => item && ['ABSENT', 'JUSTIFIE'].includes(item.absence)).length;
   const unprocessedCount = summaryRows.filter(item => item?.absence === 'NON_TRAITE').length;
   const pendingCorrectionCount = candidates.length - numericGrades.length - absenceCount;
+  const nextCandidate = canEnter && candidates.find(candidate => {
+    const draft = inputGrades[String(candidate.id)];
+    return !evaluationGradeIsComplete(draft ? { value: draft.value.trim() || null, absence_status: draft.absence } : null);
+  });
   const validCorrection = correctionValue.trim() !== '' && Number.isFinite(Number(correctionValue)) && Number(correctionValue) >= 0 && Number(correctionValue) <= 20;
   const transitionLabels: Partial<Record<GradeWorkflowStatus, string>> = {
     SOUMISES: 'Confirmer la soumission des notes', A_CONTROLER: 'Confirmer la prise en contrôle',
@@ -280,7 +284,7 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
             <strong className="kpi-value">{numericGrades.length - unprocessedCount} / {candidates.length}</strong>
             {numericGrades.length > 0 && (
               <span className="cell-sub">
-                Moy. {(numericGrades.reduce((sum, v) => sum + v, 0) / numericGrades.length).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} / 20 · Min {Math.min(...numericGrades).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} · Max {Math.max(...numericGrades).toLocaleString('fr-FR', { maximumFractionDigits: 2 })}
+                {unprocessedCount ? 'Moyenne provisoire' : 'Moy.'} {(numericGrades.reduce((sum, v) => sum + v, 0) / numericGrades.length).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} / 20 · Min {Math.min(...numericGrades).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} · Max {Math.max(...numericGrades).toLocaleString('fr-FR', { maximumFractionDigits: 2 })}
               </span>
             )}
           </div>
@@ -324,6 +328,15 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
                   placeholder="Nom ou matricule…"
                 />
               </label>
+              {nextCandidate && (
+                <button type="button" className="btn btn-sm btn-outline" onClick={() => {
+                  setCandidateSearch('');
+                  const field = inputGrades[String(nextCandidate.id)]?.absence ? 'status' : 'note';
+                  requestAnimationFrame(() => document.getElementById(`grade-${field}-${nextCandidate.id}`)?.focus());
+                }}>
+                  Aller à la première copie à traiter
+                </button>
+              )}
               {candidates.length > 0 && (
                 <button
                   type="button"
@@ -427,6 +440,7 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
                     <td>
                       {canEnter ? (
                         <input
+                          id={`grade-note-${c.id}`}
                           aria-label={`Note de ${studentName}`}
                           className="input grade-input"
                           type="number"
@@ -434,12 +448,12 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
                           max="20"
                           step="0.25"
                           disabled={busy || !!item.absence}
-                          value={item.absence === 'NON_TRAITE' ? '0' : item.absence ? '' : item.value}
+                          value={item.absence ? '' : item.value}
                           onChange={e => {
                             const val = e.target.value;
                             setInputGrades(prev => ({ ...prev, [String(c.id)]: { ...prev[String(c.id)], value: val } }));
                           }}
-                          placeholder={item.absence ? '—' : 'À corriger'}
+                          placeholder={item.absence === 'NON_TRAITE' ? 'À traiter' : item.absence ? '—' : 'À corriger'}
                           style={{ width: '110px' }}
                         />
                       ) : (
@@ -450,6 +464,7 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
                       {canEnter ? (
                         <select
                           className="select-input"
+                          id={`grade-status-${c.id}`}
                           aria-label={`Présence de ${studentName}`}
                           disabled={busy}
                           value={item.absence}
@@ -621,10 +636,10 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
 
         {pendingTransition && <ReviewedForm key={pendingTransition} reviewInitially busy={busy} error={error}
           confirmLabel={transitionLabels[pendingTransition]!} consequence={transitionConsequences[pendingTransition]!}
-          fields={[{ label: 'Évaluation', value: String(evaluation.name) }, { label: 'Notes chiffrées', value: String(numericGrades.length) },
+          fields={[{ label: 'Évaluation', value: String(evaluation.name) }, { label: 'Notes chiffrées', value: String(numericGrades.length - unprocessedCount) },
             { label: 'Copies non traitées (soumission bloquée)', value: String(unprocessedCount) },
             { label: 'Absences', value: String(absenceCount) }, { label: 'Sans note', value: String(pendingCorrectionCount) },
-            { label: 'Moyenne /20', value: numericGrades.length ? (numericGrades.reduce((sum, value) => sum + value, 0) / numericGrades.length).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) : 'Aucune note chiffrée' }]}
+            { label: unprocessedCount ? 'Moyenne provisoire /20 (copies non traitées à zéro)' : 'Moyenne /20', value: numericGrades.length ? (numericGrades.reduce((sum, value) => sum + value, 0) / numericGrades.length).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) : 'Aucune note chiffrée' }]}
           onCancelReview={() => setPendingTransition(null)} onConfirm={() => { void handleTransition(pendingTransition); }} />}
 
         {/* Panneau de renvoi à l'enseignant */}
