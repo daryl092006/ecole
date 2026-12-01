@@ -100,6 +100,11 @@ const { getFinancialReport } = require('../src/services/financialReportService.t
 const { serializeCsv } = require('../src/utils/csv.ts');
 const accented = { ...student, firstname: 'Élodie' };
 assert.equal(filterRegisteredStudents([accented], { ...EMPTY_STUDENT_FILTERS, search: 'elodie' }, ROLES.LOG).length, 1);
+const searchable = { ...accented, lastname: 'Mensah', institutionalEmail: 'e.mensah@example.test', groupId: '', historical: undefined };
+for (const search of ['Mensah   elodie', 'e.mensah@example.test']) {
+  assert.deepEqual(filterRegisteredStudents([searchable], { ...EMPTY_STUDENT_FILTERS, search }, ROLES.LOG), [searchable]);
+}
+assert.deepEqual(filterRegisteredStudents([searchable], { ...EMPTY_STUDENT_FILTERS, groupId: '__missing__' }, ROLES.LOG), [searchable]);
 assert.equal(filterRegisteredStudents([student], { ...EMPTY_STUDENT_FILTERS, groupId: 'OTHER' }, ROLES.LOG).length, 0);
 assert.doesNotThrow(() => filterRegisteredStudents([student], EMPTY_STUDENT_FILTERS, ROLES.IT));
 const nationalities = [

@@ -8,16 +8,25 @@ export function studentFilterValue(value: string): string {
   return value.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr') || MISSING_STUDENT_VALUE;
 }
 export function studentGroupFilterKey(student: Student): string {
-  return student.groupId || (student.historical?.groupSourceId ? `archive:${student.historical.batchId}:${student.historical.groupSourceId}` : '');
+  return student.groupId || (student.historical?.groupSourceId ? `archive:${student.historical.batchId}:${student.historical.groupSourceId}` : MISSING_STUDENT_VALUE);
+}
+export function studentSearchMatcher(query: string) {
+  const terms = query.trim() ? studentFilterValue(query).split(/\s+/) : [];
+  return (student: Student) => {
+    if (!terms.length) return true;
+    const text = studentFilterValue([student.firstname, student.lastname, student.matricule,
+      student.institutionalEmail, student.email, student.filiere, student.niveau, student.groupe].join(' '));
+    return terms.every(term => text.includes(term));
+  };
 }
 export function filterRegisteredStudents(students: Student[], filters: StudentFilters, role: RoleName): Student[] {
   if (!hasPermission(role, 'student.view')) throw new Error('Consultation des dossiers non autorisée.');
-  const search = filters.search.trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr');
+  const matchesSearch = studentSearchMatcher(filters.search);
   return students.filter(student => (!filters.level || student.niveau === filters.level)
     && (!filters.program || student.filiere === filters.program)
     && (!filters.groupId || studentGroupFilterKey(student) === filters.groupId)
     && (!filters.nationality || studentFilterValue(student.nationality) === filters.nationality)
     && (!filters.gender || studentFilterValue(student.gender) === filters.gender)
     && (!filters.status || studentFilterValue(student.status) === filters.status)
-    && (!search || [student.matricule, student.firstname, student.lastname, student.email, student.filiere, student.groupe].join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('fr').includes(search)));
+    && matchesSearch(student));
 }

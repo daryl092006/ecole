@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import ResponsiveTable from '@/components/ui/ResponsiveTable';
+import { studentSearchMatcher } from '@/services/studentQueryService';
 import type { Student } from '@/types';
 
 interface Props {
@@ -9,19 +10,11 @@ interface Props {
   onSelect: (matricule: string) => void;
 }
 
-const normalize = (value: string) =>
-  value
-    .trim()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLocaleLowerCase('fr');
-
 export default function StudentDossierPicker({ students, onSelect }: Props) {
   const [query, setQuery] = useState('');
   const [offset, setOffset] = useState(0);
-  const results = students.filter(student =>
-    normalize(`${student.firstname} ${student.lastname} ${student.matricule}`).includes(normalize(query)),
-  );
+  const results = students.filter(studentSearchMatcher(query));
+  const pageOffset = Math.min(offset, Math.max(0, Math.floor((results.length - 1) / 10) * 10));
 
   return (
     <section className="card card-full dossier-picker-card">
@@ -41,7 +34,7 @@ export default function StudentDossierPicker({ students, onSelect }: Props) {
           <input
             className="input"
             type="search"
-            placeholder="Nom, prénom ou matricule…"
+            placeholder="Nom, matricule, e-mail ou groupe…"
             value={query}
             onChange={event => {
               setQuery(event.target.value);
@@ -61,7 +54,7 @@ export default function StudentDossierPicker({ students, onSelect }: Props) {
             </tr>
           </thead>
           <tbody>
-            {results.slice(offset, offset + 10).map(student => (
+            {results.slice(pageOffset, pageOffset + 10).map(student => (
               <tr key={student.matricule}>
                 <td>
                   <strong>
@@ -109,20 +102,20 @@ export default function StudentDossierPicker({ students, onSelect }: Props) {
       {results.length > 10 && (
         <div className="browser-pagination">
           <span>
-            {offset + 1}–{Math.min(offset + 10, results.length)} sur {results.length}
+            {pageOffset + 1}–{Math.min(pageOffset + 10, results.length)} sur {results.length}
           </span>
           <div className="btn-group">
             <button
               className="btn btn-outline"
-              disabled={!offset}
-              onClick={() => setOffset(value => Math.max(0, value - 10))}
+              disabled={!pageOffset}
+              onClick={() => setOffset(Math.max(0, pageOffset - 10))}
             >
               Dossiers précédents
             </button>
             <button
               className="btn btn-outline"
-              disabled={offset + 10 >= results.length}
-              onClick={() => setOffset(value => value + 10)}
+              disabled={pageOffset + 10 >= results.length}
+              onClick={() => setOffset(pageOffset + 10)}
             >
               Dossiers suivants
             </button>
