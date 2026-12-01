@@ -76,7 +76,7 @@ export default function SearchableSelect({
       className="flag-select"
       ref={root}
       onBlur={event => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false);
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false);
       }}
       onKeyDown={event => {
         if (event.key === 'Escape' && open) {
@@ -170,6 +170,7 @@ export default function SearchableSelect({
                 aria-selected={option.value === value}
                 className="flag-select-option"
                 key={option.value}
+                onMouseDown={event => event.preventDefault()}
                 onClick={() => choose(option.value)}
               >
                 <span>
