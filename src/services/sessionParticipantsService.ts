@@ -16,15 +16,17 @@ export function participantGranted(snapshot: RelationalSnapshot, context: Persis
     && (!grant.academic_year_id || grant.academic_year_id === offering.academic_year_id));
 }
 
-export function enrollmentParticipates(snapshot: RelationalSnapshot, session: DatabaseRow, participant: DatabaseRow, enrollmentId: string) {
+export function enrollmentParticipates(snapshot: RelationalSnapshot, session: DatabaseRow, participant: DatabaseRow, enrollmentId: string, strictAttendance = false) {
   const day = String(session.starts_at).slice(0, 10);
   const links = (snapshot.tables.enrollment_groups || []).filter(link => link.enrollment_id === enrollmentId
-    && link.group_id === participant.group_id);
+    && link.group_id === participant.group_id
+    && (!strictAttendance || !participant.offering_id || link.offering_id === participant.offering_id));
   if (!links.length) return false;
   if (links.every(link => link.historical_only === true)) {
     return (snapshot.tables.attendances || []).some(row => row.enrollment_id === enrollmentId && row.session_id === session.id);
   }
   if (links.some(link => link.historical_only !== true && String(link.valid_from) <= day && (!link.valid_until || String(link.valid_until) > day))) return true;
+  if (strictAttendance) return false;
   // If the enrollment only has a single group membership with no prior groups,
   // administrative enrollment/regularization date should not hide courses in the current academic year:
   const allStudentLinks = (snapshot.tables.enrollment_groups || []).filter(link => link.enrollment_id === enrollmentId && link.historical_only !== true);
@@ -63,5 +65,5 @@ export function attendanceEnrollmentIds(snapshot: RelationalSnapshot, context: P
   const participants = visibleSessionParticipants(snapshot, context, session, yearId, 'attendance');
   return new Set((snapshot.tables.enrollments || []).filter(enrollment =>
     (context.role !== ROLES.STUD || enrollment.student_id === context.studentId)
-    && participants.some(participant => enrollmentParticipates(snapshot, session, participant, enrollment.id))).map(row => row.id));
+    && participants.some(participant => enrollmentParticipates(snapshot, session, participant, enrollment.id, true))).map(row => row.id));
 }

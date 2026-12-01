@@ -199,7 +199,16 @@ export async function POST(request: Request) {
       p_actor_id: data.context.accountId, p_expected_revision: body.revision, p_changes: changes,
       ...(delegate ? { p_session_id: session.id, p_year_id: data.year.selectedYearId } : {}),
     });
-    if (saved.error) throw new RequestError(409, 'Enregistrement refusé : vérifiez les données ou une modification concurrente. Aucune modification partielle n’est conservée.');
+    if (saved.error) {
+      const msg = String(saved.error.message || '');
+      if (msg.includes('CONCURRENT_UPDATE')) {
+        throw new RequestError(409, 'Ces présences ont changé entre-temps. Actualisez avant de réessayer. Aucune modification partielle n’est conservée.');
+      }
+      if (msg.includes('Présence hors du groupe')) {
+        throw new RequestError(409, 'Un étudiant du lot n’appartient pas à la formation active de cette séance à cette date. Actualisez la feuille de présence et réessayez. Aucune modification partielle n’est conservée.');
+      }
+      throw new RequestError(409, 'Enregistrement refusé : vérifiez les données ou une modification concurrente. Aucune modification partielle n’est conservée.');
+    }
     return Response.json({ revision: saved.data }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) { return errorResponse(error); }
 }
