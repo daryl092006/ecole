@@ -139,6 +139,7 @@ test('Calendrier de récurrence : un conflit refuse tout le lot et conserve la s
   expect(fixture.transactions).toHaveLength(0);
   await dialog.getByRole('button', { name: 'Revenir aux informations' }).click();
   await expect(picker.getByRole('status')).toContainText('2 date(s)');
+  await expect(dialog.getByRole('alert')).toContainText(/(20|21)\/10\/2026/);
   await dialog.getByRole('button', { name: 'Fermer le détail', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Quitter sans enregistrer ?' })).toBeVisible();
 });
@@ -556,7 +557,8 @@ for (const width of [390, 1440]) test(`Cours commun en ligne : confirmation sans
 test('Cours commun : saisie directe de l’e-mail personnel de l’enseignant et récurrence multi-dates', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 950 });
   const fixture = await connectedSchedule(page);
-  fixture.snapshot.tables.people[0].email = 'k.alexandre.coach@escen.university';
+  fixture.snapshot.tables.people[0].email = null;
+  fixture.snapshot.tables.people[1].email = null;
   const year = fixture.snapshot.tables.academic_years.find(row => row.id === id.year)!;
   Object.assign(year, { starts_on: '2026-10-01', ends_on: '2027-07-01' });
 
@@ -569,7 +571,14 @@ test('Cours commun : saisie directe de l’e-mail personnel de l’enseignant et
   await dialog.getByLabel('Matière du cours', { exact: true }).selectOption(String(assignment.component_id));
   await expect(dialog.getByLabel('Enseignant du cours', { exact: true })).toHaveValue(String(assignment.teacher_id));
 
-  await dialog.getByLabel('E-mail personnel de l’enseignant', { exact: true }).fill('mikibankolani@gmail.com');
+  const email = dialog.getByLabel('E-mail personnel de l’enseignant', { exact: true });
+  await email.fill('alice@example.test');
+  const teacher = dialog.getByLabel('Enseignant du cours', { exact: true });
+  await teacher.selectOption(uuid(21));
+  await expect(email).toHaveValue('');
+  await teacher.selectOption(String(assignment.teacher_id));
+  await expect(email).toHaveValue('alice@example.test');
+  await email.fill('mikibankolani@gmail.com');
   await dialog.getByRole('combobox', { name: 'Salle prévue', exact: true }).selectOption(uuid(950));
   await dialog.getByRole('button', { name: 'Récurrence / Plusieurs dates', exact: true }).click();
   const picker = dialog.getByRole('region', { name: 'Choisir les dates des séances' });

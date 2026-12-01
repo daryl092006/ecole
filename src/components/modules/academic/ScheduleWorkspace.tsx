@@ -77,7 +77,7 @@ function ScheduleManager() {
   const [reload, setReload] = useState(0), [detail, setDetail] = useState<ManagedSession | null>(null);
   const [operation, setOperation] = useState<Operation | null>(null), [form, setForm] = useState(blank);
   const [saving, setSaving] = useState(false), [saveError, setSaveError] = useState('');
-  const [contactEmail, setContactEmail] = useState('');
+  const [contactDraft, setContactDraft] = useState({ teacherId: '', email: '' });
   const [contactStep, setContactStep] = useState(false);
   const [contactMessage, setContactMessage] = useState('');
   const [groupSelection, setGroupSelection] = useState({ yearId: '', groupId: '' });
@@ -153,7 +153,7 @@ function ScheduleManager() {
     setSharedTeacherId('');
     setSharedSubjectQuery('');
     setSharedTeacherQuery('');
-    setContactEmail(''); setContactStep(false); setContactMessage('');
+    setContactDraft({ teacherId: '', email: '' }); setContactStep(false); setContactMessage('');
     setCadence('single');
     setSelectedDates([]);
     setMultiStartTime('08:00');
@@ -216,6 +216,7 @@ function ScheduleManager() {
       : sharedCreate ? sharedTeacherId || null
         : editing ? (action === 'update_session' ? current?.replacementTeacherId : null) || assignment?.teacherId : null;
   const missingContact = directory.teachers.find(teacher => teacher.id === programmingTeacherId && teacher.requiresPersonalEmail);
+  const contactEmail = missingContact && contactDraft.teacherId === missingContact.id ? contactDraft.email : '';
   const siteId = sharedCreate
     ? sharedPrimaryOffering?.siteId
     : directory.offerings.find(offering => offering.id === assignment?.offeringId)?.siteId;
@@ -415,7 +416,7 @@ function ScheduleManager() {
           setDirectory(previous => previous ? { ...previous, revision: result.revision,
             teachers: previous.teachers.map(teacher => teacher.id === missingContact.id ? { ...teacher, requiresPersonalEmail: false } : teacher),
           } : previous);
-          setContactEmail(''); setContactStep(false);
+          setContactDraft({ teacherId: '', email: '' }); setContactStep(false);
           setContactMessage(result.digitalAccess?.status === 'FAILED'
             ? 'Contact enregistré. Les accès n’ont pas pu être envoyés ; contactez le support pour terminer leur envoi.'
             : `Contact enregistré. ${teacherAccessMessage(result.digitalAccess)}`);
@@ -423,7 +424,7 @@ function ScheduleManager() {
         }).catch(cause => setSaveError(cause instanceof Error ? cause.message : 'Enregistrement du contact impossible.')).finally(() => setSaving(false));
       }}>
       <p>L’e-mail personnel de <strong>{missingContact.name}</strong> est nécessaire avant de programmer ce professeur.</p>
-      <label className="form-group">E-mail personnel<input className="input" type="email" required maxLength={254} value={contactEmail} onChange={event => setContactEmail(event.target.value)} /></label>
+      <label className="form-group">E-mail personnel<input className="input" type="email" required maxLength={254} value={contactEmail} onChange={event => setContactDraft({ teacherId: missingContact.id, email: event.target.value })} /></label>
       <DrawerActions><button type="button" className="btn btn-outline" disabled={saving} onClick={() => setContactStep(false)}>Revenir à la séance</button><button className="btn btn-primary" disabled={saving}>Vérifier les informations</button></DrawerActions>
     </ReviewedForm> : <ReviewedForm busy={saving} error={saveError} fields={fields} consequence={consequence}
       confirmLabel={`Confirmer : ${titles[operation.action].toLocaleLowerCase('fr')}`} danger={action === 'cancel_session'}
@@ -496,6 +497,7 @@ function ScheduleManager() {
           void loadSchedule(activeRole).then(updated => setDirectory(updated)).catch(() => {});
         }).finally(() => setSaving(false));
       }}>
+      {saveError && <p className="restricted-box" role="alert">{saveError}</p>}
       {contactMessage && <p className="review-notice" role="status">{contactMessage}</p>}
       {missingContact && (
         <div className="review-notice">
@@ -508,7 +510,7 @@ function ScheduleManager() {
               placeholder="ex: prenom.nom@gmail.com"
               maxLength={254}
               value={contactEmail}
-              onChange={event => setContactEmail(event.target.value)}
+              onChange={event => setContactDraft({ teacherId: missingContact.id, email: event.target.value })}
             />
           </label>
           <div className="btn-group mt-1">

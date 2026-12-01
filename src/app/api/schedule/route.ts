@@ -56,6 +56,12 @@ async function load(request: Request) {
   const year = await resolveAcademicYear(request, auth.client, auth.context, snapshot);
   return { ...auth, snapshot, year, directory: scheduleDirectory(snapshot, auth.context, year.selectedYearId) };
 }
+function slotMessage(message: string, startsAt: string, count: number) {
+  if (count === 1) return message;
+  const date = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Africa/Lome', dateStyle: 'short', timeStyle: 'short' });
+  return `${date.format(new Date(startsAt))} (Lomé) — ${message}`;
+}
+
 export async function GET(request: Request) {
   try {
     const data = await load(request);
@@ -306,7 +312,7 @@ export async function POST(request: Request) {
         if (prepChanges.length > 0) {
           for (const slot of slotList) {
             if (rows('blocked_periods').some(period => (!period.academic_year_id || period.academic_year_id === data.year.selectedYearId) && (!period.site_id || !primarySiteId || String(period.site_id) === primarySiteId) && overlaps(slot.startsAt, slot.endsAt, period))) {
-              throw new RequestError(409, 'Ce créneau se trouve dans une période bloquée.');
+              throw new RequestError(409, slotMessage('Ce créneau se trouve dans une période bloquée.', slot.startsAt, slotList.length));
             }
             for (const gid of body.groupIds) {
               const conflict = scheduleConflict(data.snapshot, {
@@ -317,7 +323,7 @@ export async function POST(request: Request) {
                 teacher_id: teacher.id,
                 room_id: body.roomId,
               });
-              if (conflict) throw new RequestError(409, conflict);
+              if (conflict) throw new RequestError(409, slotMessage(conflict, slot.startsAt, slotList.length));
             }
           }
           const prepSaved = await data.client.rpc('escen_backend_transaction', {
@@ -377,7 +383,7 @@ export async function POST(request: Request) {
         const saved = await data.client.rpc('escen_shared_course_create', { p_actor_id: data.context.accountId, p_role_code: data.context.roleCode,
           p_expected_revision: currentRevision, p_session_id: slotId, p_assignment_ids: resolvedAssignmentIds, p_room_id: body.roomId,
           p_starts_at: slot.startsAt, p_ends_at: slot.endsAt, p_reason: body.reason, ...onlineParams });
-        if (saved.error) throw new RequestError(409, scheduleDatabaseError(saved.error));
+        if (saved.error) throw new RequestError(409, slotMessage(scheduleDatabaseError(saved.error), slot.startsAt, slotList.length));
         currentRevision = Number(saved.data);
       }
       for (const update of contactUpdates) {
@@ -460,10 +466,10 @@ export async function POST(request: Request) {
           throw new RequestError(400, 'Les horaires dépassent les dates de l’affectation.');
         }
         if (rows('blocked_periods').some(period => (!period.academic_year_id || period.academic_year_id === offering.academic_year_id) && (!period.site_id || period.site_id === offering.site_id) && overlaps(proposed.starts_at, proposed.ends_at, period))) {
-          throw new RequestError(409, 'Ce créneau se trouve dans une période bloquée.');
+          throw new RequestError(409, slotMessage('Ce créneau se trouve dans une période bloquée.', slot.startsAt, slotList.length));
         }
         const conflict = scheduleConflict(data.snapshot, proposed);
-        if (conflict) throw new RequestError(409, conflict);
+        if (conflict) throw new RequestError(409, slotMessage(conflict, slot.startsAt, slotList.length));
         createdProposals.push(proposed);
         changes.push({ table: 'sessions', operation: 'insert', record: patch });
       }
