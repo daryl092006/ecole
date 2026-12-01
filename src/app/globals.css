@@ -6356,3 +6356,51 @@ form > .btn-group > button[type="submit"].btn-primary:last-child { margin-inline
 @media (max-width: 768px) {
   form > .btn-group:has(> button[type="submit"]) > .btn { flex: 1 1 8rem; min-width: 0; width: auto; min-height: 44px; }
 }
+
+.detail-drawer:has(.session-detail-sheet) { width: min(680px, 96vw); }
+.session-detail-sheet { display: flex; flex-direction: column; gap: 18px; }
+.session-detail-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-alt);
+}
+.session-detail-hero-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 220px; }
+.session-detail-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.session-detail-day { margin: 2px 0 0; font-size: 1rem; font-weight: 600; color: var(--brand-navy); text-transform: capitalize; line-height: 1.35; }
+.session-detail-time { margin: 0; font-size: 0.875rem; color: #475569; line-height: 1.4; }
+.session-detail-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.session-detail-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+  margin: 0;
+  padding: 2px 2px 0;
+}
+.session-detail-meta > div { min-width: 0; }
+.session-detail-meta dt { font-size: 11px; color: #64748b; margin-bottom: 4px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.session-detail-meta dd { margin: 0; font-size: 0.9rem; color: var(--brand-navy); font-weight: 500; overflow-wrap: anywhere; line-height: 1.45; }
+.session-detail-meta-full { grid-column: 1 / -1; }
+.session-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.session-detail-actions .btn-danger { margin-inline-start: auto; }
+@media (max-width: 768px) {
+  .session-detail-hero { flex-direction: column; align-items: stretch; }
+  .session-detail-cta > .btn { flex: 1 1 180px; justify-content: center; }
+  .session-detail-actions .btn-danger { margin-inline-start: 0; }
+  .session-detail-actions > .btn { flex: 1 1 160px; justify-content: center; }
+}
+@media (max-width: 480px) {
+  .session-detail-meta { grid-template-columns: 1fr; }
+}

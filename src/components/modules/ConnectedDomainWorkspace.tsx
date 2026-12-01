@@ -391,59 +391,67 @@ export default function ConnectedDomainWorkspace({ section, studentMatricule, on
         const timeRange = startDate && endDate && !Number.isNaN(startDate.getTime()) && !Number.isNaN(endDate.getTime())
           ? `${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lome' }).format(startDate)} – ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lome' }).format(endDate)}`
           : '';
-        const statusText = connectedRecordValue('sessions', 'status', selected.status, snapshot);
-        const statusPill = selected.status === 'TERMINE' ? 'pill-success' : selected.status === 'EN_COURS' ? 'pill-info' : ['ANNULE', 'REPORTE'].includes(String(selected.status)) ? 'pill-warning' : 'pill-default';
+        const nowMs = Date.now();
+        const startMs = startDate ? startDate.getTime() : Number.NaN;
+        const endMs = endDate ? endDate.getTime() : Number.NaN;
+        const rawStatus = String(selected.status || '');
+        const isCancelledOrPostponed = ['ANNULE', 'REPORTE'].includes(rawStatus);
+        const isPast = !isCancelledOrPostponed && (rawStatus === 'TERMINE' || (Number.isFinite(endMs) && endMs < nowMs));
+        const isOngoing = !isCancelledOrPostponed && !isPast && (rawStatus === 'EN_COURS' || (Number.isFinite(startMs) && Number.isFinite(endMs) && startMs <= nowMs && endMs >= nowMs));
+        const statusText = rawStatus === 'ANNULE' ? 'Annulé' : rawStatus === 'REPORTE' ? 'Reporté' : isPast ? 'Terminé' : isOngoing ? 'En cours' : 'Planifié';
+        const statusPill = isCancelledOrPostponed ? 'pill-warning' : isPast ? 'pill-success' : isOngoing ? 'pill-info' : 'pill-default';
         return (
           <WorkPage title={subjectTitle} onClose={() => setSelected(null)}>
-            <div className="workspace-stack">
-              <div className="card">
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', marginBottom: '0.75rem' }}>
-                  <span className={`pill ${statusPill}`}>{statusText}</span>
-                  <span className="pill pill-info">{roomLabel}</span>
-                  {subjectCode && <span className="pill pill-default">{subjectCode}</span>}
+            <div className="session-detail-sheet">
+              <div className="session-detail-hero">
+                <div className="session-detail-hero-main">
+                  <div className="session-detail-badges">
+                    <span className={`pill ${statusPill}`}>{statusText}</span>
+                    {subjectCode && <span className="pill pill-default">{subjectCode}</span>}
+                  </div>
+                  <p className="session-detail-day">{dayText}</p>
+                  {timeRange && (
+                    <p className="session-detail-time">
+                      <strong>{timeRange}</strong> · heure de Lomé
+                    </p>
+                  )}
                 </div>
-                <p style={{ margin: '0 0 0.25rem', fontSize: '1rem', fontWeight: 600, textTransform: 'capitalize' }}>
-                  {dayText}
-                </p>
-                {timeRange && (
-                  <p className="cell-sub" style={{ margin: 0, fontSize: '0.92rem' }}>
-                    Horaire : <strong>{timeRange}</strong> (heure de Lomé)
-                  </p>
-                )}
-                {isOnline && (
-                  <div className="btn-group" style={{ marginTop: '1rem' }}>
-                    {selectedMeetingUrl ? (
+                {isOnline && !isCancelledOrPostponed && (
+                  <div className="session-detail-cta">
+                    {!isPast && (selectedMeetingUrl ? (
                       <a href={selectedMeetingUrl} target="_blank" rel="noopener noreferrer" className="btn btn-primary">
                         Rejoindre le cours Teams
                       </a>
                     ) : (
-                      <span className="cell-sub">Lien Microsoft Teams non encore généré</span>
-                    )}
-                    {Boolean(selected.recording_url) && (
+                      <span className="cell-sub">Lien non encore généré</span>
+                    ))}
+                    {Boolean(selected.recording_url) ? (
                       <a
                         href={String(selected.recording_url)}
                         onClick={event => { event.preventDefault(); void playSessionRecording(selected); }}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="btn btn-outline"
+                        className={isPast ? 'btn btn-primary' : 'btn btn-outline'}
                       >
                         Accéder à l’enregistrement
                       </a>
-                    )}
+                    ) : isPast ? (
+                      <span className="cell-sub">Aucun enregistrement publié</span>
+                    ) : null}
                   </div>
                 )}
               </div>
-              <dl className="record-details-grid">
+              <dl className="session-detail-meta">
                 <div>
                   <dt>Enseignant</dt>
                   <dd><strong>{teacherLabel}</strong></dd>
                 </div>
                 <div>
-                  <dt>Classe(s) / Groupe(s)</dt>
+                  <dt>Classe(s)</dt>
                   <dd>{groupList.join(' + ') || 'Non renseigné'}</dd>
                 </div>
                 <div>
-                  <dt>Salle / Modalité</dt>
+                  <dt>Modalité / Salle</dt>
                   <dd>{roomLabel}</dd>
                 </div>
               </dl>
