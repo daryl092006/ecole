@@ -162,6 +162,7 @@ export default function CourseResourcesWorkspace() {
   const groups = Array.from(
     new Map(
       [
+        ...directory.resources.map(r => [r.groupId, r.groupName] as const),
         ...directory.courses.map(c => [c.groupId, c.groupName] as const),
         ...directory.onlineSessions.map(s => [s.groupId, s.groupName] as const),
       ]
@@ -180,7 +181,7 @@ export default function CourseResourcesWorkspace() {
   const filteredResources = directory.resources.filter(res => {
     if (groupFilter && res.groupId !== groupFilter && !res.groupIds?.includes(groupFilter)) return false;
     if (kindFilter && res.kind !== kindFilter) return false;
-    if (q && !`${res.title} ${res.subjectName} ${res.groupName} ${res.teacherName} ${res.description || ''}`.toLowerCase().includes(q)) {
+    if (q && !`${res.title} ${res.fileName || ''} ${res.subjectCode} ${res.subjectName} ${res.groupName} ${res.teacherName} ${res.description || ''}`.toLowerCase().includes(q)) {
       return false;
     }
     return true;
@@ -324,6 +325,7 @@ export default function CourseResourcesWorkspace() {
           <button
             type="button"
             className={`btn ${view === 'courses' ? 'btn-primary' : 'btn-outline'}`}
+            aria-pressed={view === 'courses'}
             onClick={() => setView('courses')}
           >
             Cours ({filteredCourses.length})
@@ -331,6 +333,7 @@ export default function CourseResourcesWorkspace() {
           <button
             type="button"
             className={`btn ${view === 'resources' ? 'btn-primary' : 'btn-outline'}`}
+            aria-pressed={view === 'resources'}
             onClick={() => setView('resources')}
           >
             Supports & Documents ({filteredResources.length})
@@ -338,9 +341,10 @@ export default function CourseResourcesWorkspace() {
           <button
             type="button"
             className={`btn ${view === 'online' ? 'btn-primary' : 'btn-outline'}`}
+            aria-pressed={view === 'online'}
             onClick={() => setView('online')}
           >
-            Séances en ligne ({onlineOnlySessions.length})
+            Séances en ligne et enregistrements ({onlineOnlySessions.length})
           </button>
         </div>
 
@@ -419,6 +423,7 @@ export default function CourseResourcesWorkspace() {
                           onClick={() => {
                             setGroupFilter(course.groupId);
                             setSearch(course.subjectName);
+                            setKindFilter('');
                             setView('resources');
                           }}
                         >
@@ -533,7 +538,7 @@ export default function CourseResourcesWorkspace() {
                 <th>Date & Horaires (Lomé)</th>
                 <th>Matière & Classe</th>
                 <th>Enseignant</th>
-                <th>Accès & Replay</th>
+                <th>Accès au cours et enregistrement</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -566,15 +571,15 @@ export default function CourseResourcesWorkspace() {
                         ) : (
                           <span className="cell-sub">Lien non généré</span>
                         )}
-                        {session.recordingUrl && (
+                        {session.recordingUrl ? (
                           <button
                             type="button"
                             className="btn btn-sm btn-outline"
                             onClick={() => void playRecording(session)}
                           >
-                            Voir le replay
+                            Voir l’enregistrement de la séance
                           </button>
-                        )}
+                        ) : <span className="cell-sub">Aucun enregistrement publié</span>}
                       </div>
                     </td>
                     <td className="course-actions-cell">
@@ -603,7 +608,7 @@ export default function CourseResourcesWorkspace() {
                                 setOperation({ kind: 'save_recording', session });
                               }}
                             >
-                              {session.recordingUrl ? 'Modifier replay' : 'Associer replay'}
+                              {session.recordingUrl ? 'Modifier l’enregistrement' : 'Publier un enregistrement'}
                             </button>
                           </>
                         )}

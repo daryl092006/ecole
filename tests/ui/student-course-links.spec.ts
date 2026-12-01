@@ -68,10 +68,11 @@ for (const role of [ROLES.STUD, ROLES.DEL]) for (const width of [390, 1440]) tes
   await page.getByRole('dialog').getByRole('button', { name: 'Fermer le détail', exact: true }).click();
   await page.getByRole('button', { name: /Séances en ligne/ }).click();
   await expect(page.getByRole('link', { name: 'Rejoindre Teams', exact: true })).toHaveAttribute('href', joinUrl);
-  await expect(page.getByRole('button', { name: 'Voir le replay', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Voir l’enregistrement de la séance', exact: true })).toBeVisible();
   await expect(page.getByText('Lien non généré', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Créer lien Teams|Associer replay|Programmer un cours/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Voir le replay', exact: true }).click();
+  await expect(page.getByText('Aucun enregistrement publié', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Créer lien Teams|Publier un enregistrement|Programmer un cours/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Voir l’enregistrement de la séance', exact: true }).click();
   await expect(page.getByRole('dialog').locator('video')).toHaveAttribute('src', 'https://video.example.test/temporary-replay.mp4');
   if (role === ROLES.DEL) {
     await page.getByRole('dialog').getByRole('button', { name: 'Fermer le détail', exact: true }).click();
