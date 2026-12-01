@@ -45,6 +45,7 @@ test('Formation déjà correcte : vérification autorisée et tracée sans mutat
     const raw = await f.client.rpc('escen_backend_snapshot');
     const label = offeringLabel(raw.data, f.source.id);
     await f.db.query('update escen.support_tickets set description=$1 where id=$2', [label, f.report.id]);
+    await f.db.exec('update escen_private.portal_revision set revision = revision + 1 where singleton');
     const content = async () => Object.fromEntries(await Promise.all(['enrollments', 'enrollment_groups', 'grades', 'payments', 'financial_contracts', 'student_program_corrections'].map(async table => [table, await f.value(`select coalesce(jsonb_agg(to_jsonb(t) order by id),'[]') as value from escen.${table} t`)])));
     const before = await content();
     const request = (body?: Record<string, unknown>, role: string = ROLES.LOG, yearId = f.year.id) => f.dispatch(new Request('http://localhost/api/support?kind=school', { method: body ? 'POST' : 'GET', headers: { authorization: 'Bearer fixture-auth-token', 'x-escen-role': role, 'x-escen-year': yearId }, ...(body ? { body: JSON.stringify(body) } : {}) }));
@@ -208,6 +209,7 @@ test('Correction réelle : inscription corrigée et données financières, jury 
     expect((await request(command)).status).toBe(409);
     expect(await f.value('select count(*) as value from escen.student_program_corrections where ticket_id=$1', [ticket.id])).toBe(1);
     const nextTicket = await f.insert('support_tickets', { author_id: account.id, reference: randomUUID(), title: 'Retour de formation', priority: 'MEDIUM', academic_year_id: f.year.id, category_id: f.categoryId });
+    await f.db.exec('update escen_private.portal_revision set revision = revision + 1 where singleton');
     const beforeFailure = await f.value('select revision as value from escen_private.portal_revision where singleton');
     const membershipsBeforeFailure = await f.value("select jsonb_agg(to_jsonb(g) order by id) as value from escen.enrollment_groups g where enrollment_id=$1", [enrollmentId]);
     await f.db.exec("create function escen_private.fail_correction_message_test() returns trigger language plpgsql as $$ begin if new.body like 'Correction de formation enregistrée%' then raise exception 'Échec tardif simulé'; end if; return new; end $$; create trigger fail_correction_message_test before insert on escen.support_messages for each row execute function escen_private.fail_correction_message_test();");
@@ -230,6 +232,7 @@ for (const width of [390, 1440]) test(`Formation déjà correcte : formulaire au
   try {
     const raw = await f.client.rpc('escen_backend_snapshot');
     await f.db.query('update escen.support_tickets set description=$1 where id=$2', [`je suis inscrit en ${offeringLabel(raw.data, f.source.id)} et non en Licence 1 Finance`, f.report.id]);
+    await f.db.exec('update escen_private.portal_revision set revision = revision + 1 where singleton');
     await page.setViewportSize({ width, height: 960 });
     await authenticateFixture(page);
     await page.route('**/api/**', async route => {
