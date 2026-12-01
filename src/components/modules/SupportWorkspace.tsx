@@ -24,6 +24,16 @@ const priorities: Record<string, string> = { LOW: 'Faible', MEDIUM: 'Normale', H
 const statusPillClass = (value: string) => value === 'RESOLVED' || value === 'CLOSED' ? 'pill-success' : value === 'IN_PROGRESS' ? 'pill-info' : 'pill-warning';
 const priorityPillClass = (value: string) => value === 'CRITICAL' ? 'pill-danger' : value === 'HIGH' ? 'pill-warning' : 'pill-default';
 const formatTicketDate = (value: unknown) => value ? new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lome' }).format(new Date(String(value))) : '—';
+function searchText(value: string) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').trim();
+}
+
+function correctionOrder(status: unknown) {
+  if (status === 'OPEN') return 0;
+  if (status === 'IN_PROGRESS') return 1;
+  return 2;
+}
+
 export default function SupportWorkspace({ corrections = false }: { corrections?: boolean }) {
   const portal = usePortal();
   const [directory, setDirectory] = useState<SupportDirectory | null>(null);
@@ -51,7 +61,16 @@ export default function SupportWorkspace({ corrections = false }: { corrections?
   function open(next: Action) { setAction(next); setError(''); setTitle(''); setDescription(''); setCategoryId(''); setPriority('MEDIUM'); setBody(''); }
   if (!directory) return loadError ? <ErrorState title="Support indisponible" message={loadError} onRetry={() => setReload(value => value + 1)} /> : <LoadingState label="Chargement des demandes…" variant="table" />;
   const studentsByTicket = new Map(directory.students?.map(student => [student.ticketId, student]));
-  const tickets = directory.tickets.filter(ticket => (!status || ticket.status === status) && `${ticket.reference} ${ticket.title} ${ticket.description || ''} ${studentsByTicket.get(ticket.id)?.name || ''} ${studentsByTicket.get(ticket.id)?.matricule || ''}`.toLocaleLowerCase('fr').includes(query.toLocaleLowerCase('fr'))).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  const terms = searchText(query).split(/\s+/);
+  const tickets = directory.tickets.filter(ticket => {
+    if (status && ticket.status !== status) return false;
+    const student = studentsByTicket.get(ticket.id);
+    const content = searchText([ticket.reference, ticket.title, ticket.description, student?.name, student?.matricule].join(' '));
+    return terms.every(term => content.includes(term));
+  }).sort((a, b) => {
+    const order = corrections ? correctionOrder(a.status) - correctionOrder(b.status) : 0;
+    return order || String(b.created_at).localeCompare(String(a.created_at));
+  });
   const selected = directory.tickets.find(ticket => ticket.id === selectedId);
   const selectedCorrection = Boolean(selected && directory.correctionTicketIds?.includes(selected.id));
   const selectedStudent = directory.students?.find(student => student.ticketId === selectedId);
@@ -138,7 +157,7 @@ export default function SupportWorkspace({ corrections = false }: { corrections?
         <ResponsiveTable className="data-table">
           <thead>
             <tr>
-              <th>Demande</th>
+              <th>{corrections ? 'Étudiant et demande' : 'Demande'}</th>
               <th>Date</th>
               <th>Priorité</th>
               <th>État</th>
@@ -149,11 +168,12 @@ export default function SupportWorkspace({ corrections = false }: { corrections?
             {tickets.map(ticket => (
               <tr key={ticket.id}>
                 <td>
-                  <strong>{String(ticket.title)}</strong>
+                  <strong>{corrections && studentsByTicket.get(ticket.id)?.name || String(ticket.title)}</strong>
                   <div className="cell-sub">
-                    {String(ticket.reference)}
-                    {studentsByTicket.has(ticket.id) && ` · ${studentsByTicket.get(ticket.id)?.name} (${studentsByTicket.get(ticket.id)?.matricule})`}
+                    {corrections && studentsByTicket.get(ticket.id)?.matricule && <>{studentsByTicket.get(ticket.id)?.matricule} · </>}{String(ticket.reference)}
+                    {!corrections && studentsByTicket.has(ticket.id) && ` · ${studentsByTicket.get(ticket.id)?.name} (${studentsByTicket.get(ticket.id)?.matricule})`}
                   </div>
+                  {corrections && Boolean(ticket.description) && <div className="cell-sub">{String(ticket.description).length > 140 ? String(ticket.description).slice(0, 137) + "…" : String(ticket.description)}</div>}
                 </td>
                 <td className="cell-sub">{formatTicketDate(ticket.created_at)}</td>
                 <td><span className={`pill ${priorityPillClass(String(ticket.priority))}`}>{priorities[String(ticket.priority)] || 'Normale'}</span></td>
