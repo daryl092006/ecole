@@ -151,6 +151,36 @@ try {
     assert.equal(res.status, 201, JSON.stringify(body));
     assert.equal(await value('select count(*)::int as value from escen.session_participants where session_id=$1', [body.id]), 2);
   });
+  await check('Rattachement Teams : droits serveur, deux groupes, audit technique et répétition sans doublon', async () => {
+    for (const file of ['202612020130_teams_recording_audit_account.sql', '202612020131_attach_teams_recording.sql']) {
+      await db.exec(await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8'));
+    }
+    for (const role of ['anon', 'authenticated', 'service_role']) {
+      assert.equal(await value("select has_function_privilege($1,'public.escen_attach_teams_recording(uuid,text,timestamptz,timestamptz,text)','EXECUTE') as value", [role]), role === 'service_role');
+    }
+    const startsAt = '2026-11-30T18:30:00Z', endsAt = '2026-11-30T21:00:00Z';
+    const response = await post({ ...command, startsAt, endsAt });
+    const result = await response.json();
+    assert.equal(response.status, 201, JSON.stringify(result));
+    await db.query("update escen.sessions set meeting_id='shared-recording' where id=$1", [result.id]);
+    const url = 'https://escen.sharepoint.com/Recordings/test.mp4';
+    const attach = (link, start = startsAt) => value('select public.escen_attach_teams_recording($1,$2,$3,$4,$5) as value',
+      [result.id, 'shared-recording', start, endsAt, link]);
+    const before = await revision();
+    assert.equal(await attach(url, endsAt), 'seance_ineligible');
+    assert.equal(await attach(url), 'rattache');
+    const actor = '08e30f56-efb1-4da8-92cb-a1c17b899597';
+    const resources = (await db.query('select group_id, uploaded_by, resource_url from escen.course_resources where session_id=$1', [result.id])).rows;
+    assert.deepEqual(resources.map(r => r.group_id).sort(), [anchor.group_id, group.id].sort());
+    assert.ok(resources.every(r => r.uploaded_by === actor && r.resource_url === url));
+    assert.equal(await value("select count(*)::int as value from escen_private.audit_events where actor_id=$1 and table_name in ('sessions','course_resources')", [actor]), 3);
+    const count = await audits();
+    assert.equal(await attach(url), 'deja_rattache');
+    assert.equal(await attach(url + '?other'), 'enregistrement_existant');
+    assert.equal(await revision(), before + 1);
+    assert.equal(await audits(), count);
+    assert.equal(await value('select recording_url as value from escen.sessions where id=$1', [result.id]), url);
+  });
   console.log(`${checks} contrôles planning et cours communs en ligne réussis (PGlite local).`);
 } finally {
   globalThis.fetch = originalFetch;
