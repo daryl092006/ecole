@@ -1,3 +1,4 @@
+import { readTeamsRecordingDirectory, recordingStart } from './teamsRecordingDirectory';
 /**
  * Service d'intégration Microsoft 365 (Microsoft Graph API)
  * Gestion du provisionnement automatique des comptes étudiants @escen.university
@@ -481,45 +482,29 @@ export async function syncTeamsMeetingRecording(params: {
       const targetDay = new Date(params.sessionStartDateTime).toISOString().slice(0, 10);
       const from = Date.parse(params.sessionStartDateTime);
       const until = Date.parse(params.sessionEndDateTime || '');
-      type RecordingItem = {
-        name?: string; webUrl?: string; createdDateTime?: string;
-        source?: { meetingOrganizerId?: string; threadId?: string; meetingOrganizerTenantId?: string };
-        file?: { mimeType?: string };
-      };
-      const files: RecordingItem[] = [];
-      const drivePath = `/v1.0/users/${encodeURIComponent(organizerUpn)}/drive/root:/Recordings:/children`;
-      let next: string | undefined = `https://graph.microsoft.com${drivePath}?$select=name,webUrl,createdDateTime,source,file&$top=200`;
-      while (next) {
-        const response: Response = await fetch(next, {
-          headers: { Authorization: `Bearer ${token}` }, redirect: 'error', signal: AbortSignal.timeout(15000),
-        });
-        if (!response.ok) throw new Error('Microsoft recording directory unavailable');
-        const page = await response.json() as { value?: RecordingItem[]; '@odata.nextLink'?: string };
-        files.push(...(page.value || []).filter(item => {
-          const created = Date.parse(item.createdDateTime || '');
-          return item.webUrl && (params.exactMeetingOnly
-            ? created >= from && created <= until && item.file?.mimeType?.startsWith('video/')
-            : item.createdDateTime?.slice(0, 10) === targetDay);
-        }));
-        next = page['@odata.nextLink'];
-        if (next && new URL(next).origin !== 'https://graph.microsoft.com') throw new Error('Invalid Microsoft recording directory');
-      }
-      const byMeeting = params.meetingId ? files.find(f => {
+      const directory = await readTeamsRecordingDirectory(token, organizerUpn);
+      const files = directory.filter(item => {
+        const created = recordingStart(item);
+        return item.webUrl && (params.exactMeetingOnly
+          ? created >= from && created < until && item.file?.mimeType?.startsWith('video/')
+          : item.createdDateTime?.slice(0, 10) === targetDay);
+      });
+      const byMeeting = params.meetingId ? files.filter(f => {
         const source = f.source;
         return source?.meetingOrganizerId && source.threadId &&
           (!params.exactMeetingOnly || source.meetingOrganizerTenantId === process.env.AZURE_TENANT_ID) &&
           Buffer.from(`1*${source.meetingOrganizerId}*0**${source.threadId}`).toString('base64') === params.meetingId;
-      }) : undefined;
+      }) : [];
       const normalize = (v: string) =>
         v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
       const hintWords = normalize(params.subjectHint || '').split(' ').filter(w => w.length >= 4);
-      const bySubject = !hasGraphRecording && !params.exactMeetingOnly && !byMeeting && hintWords.length >= 2
+      const bySubject = !hasGraphRecording && !params.exactMeetingOnly && !byMeeting.length && hintWords.length >= 2
         ? files.find(f => {
             const fname = normalize(f.name || '');
             return hintWords.every(w => fname.includes(w));
           })
         : undefined;
-      const matched = byMeeting || bySubject;
+      const matched = params.exactMeetingOnly && byMeeting.length > 1 ? undefined : byMeeting[0] || bySubject;
       if (matched?.webUrl) {
         return {
           recordingUrl: matched.webUrl,

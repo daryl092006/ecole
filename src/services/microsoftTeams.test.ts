@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { COURSE_TEAMS_ORGANIZER, createTeamsOnlineMeeting, syncTeamsMeetingRecording, TeamsIntegrationError } from './microsoftGraphService';
+import { reconcileTeamsRecordings } from '../server/reconcileTeamsRecordings';
 import { confirmedMeetingUrl } from '../utils/meetingLinks';
 
 export async function verifyMicrosoftTeamsIntegration() {
@@ -86,6 +87,21 @@ export async function verifyMicrosoftTeamsIntegration() {
       sessionId: params.sessionId, meetingId, sessionStartDateTime: params.startDateTime, sessionEndDateTime: params.endDateTime, exactMeetingOnly: true,
     });
     assert.equal(discovered.recordingUrl, matching.webUrl);
+    const session = { id: params.sessionId, mode: 'EN_LIGNE', status: 'TERMINE', meeting_id: meetingId,
+      starts_at: params.startDateTime, ends_at: params.endDateTime };
+    const following = { ...session, id: 'following', starts_at: '2026-11-23T18:30:00Z', ends_at: '2026-11-23T20:30:00Z' };
+    const delayed = { ...matching, createdDateTime: following.starts_at, fileSystemInfo: { createdDateTime: params.startDateTime } };
+    const writes: string[] = [];
+    const attach = async (row: { id: string }, url: string) => { writes.push(row.id, url); return 'rattache'; };
+    const tenant = process.env.AZURE_TENANT_ID!;
+    const after = Date.parse(following.ends_at);
+    const stats = await reconcileTeamsRecordings([session, following], [delayed], tenant, attach, after);
+    assert.equal(stats.attached, 1);
+    assert.deepEqual(writes, [session.id, matching.webUrl]);
+    const ambiguous = await reconcileTeamsRecordings([session], [matching, { ...matching, webUrl: matching.webUrl + '?another' }], tenant, attach, after);
+    assert.equal(ambiguous.ambiguous, 1);
+    await reconcileTeamsRecordings([{ ...session, recording_url: matching.webUrl }, following], [delayed], tenant, attach, after);
+    assert.equal(writes.length, 2);
     assert.equal(confirmedMeetingUrl('https://teams.microsoft.com/fabricated', 'teams-old-session'), null);
     assert.equal(confirmedMeetingUrl(meetingUrl, null), meetingUrl);
     console.log('Teams : organisateur réel, réunions confirmées et idempotentes, liens de repli masqués et enregistrements non confondus.');
