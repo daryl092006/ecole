@@ -3,6 +3,7 @@ export interface TeamsRecordingFile {
   webUrl?: string;
   createdDateTime?: string;
   fileSystemInfo?: { createdDateTime?: string };
+  video?: { duration?: number };
   file?: { mimeType?: string };
   source?: { meetingOrganizerId?: string; meetingOrganizerTenantId?: string; threadId?: string };
 }
@@ -17,9 +18,16 @@ export function recordingStart(item: TeamsRecordingFile) {
   return Date.parse(item.fileSystemInfo?.createdDateTime || item.createdDateTime || '');
 }
 
+export function recordingOverlaps(item: TeamsRecordingFile, from: number, until: number) {
+  const start = recordingStart(item);
+  const duration = item.video?.duration;
+  return start < until && (start >= from ||
+    (typeof duration === 'number' && Number.isFinite(duration) && duration > 0 && start + duration > from));
+}
+
 export async function readTeamsRecordingDirectory(token: string, organizer: string): Promise<TeamsRecordingFile[]> {
   const files: TeamsRecordingFile[] = [];
-  let next: string | undefined = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(organizer)}/drive/root:/Recordings:/children?$select=name,webUrl,createdDateTime,fileSystemInfo,source,file&$top=200`;
+  let next: string | undefined = `https://graph.microsoft.com/v1.0/users/${encodeURIComponent(organizer)}/drive/root:/Recordings:/children?$select=name,webUrl,createdDateTime,fileSystemInfo,source,file,video&$top=200`;
   const seen = new Set<string>();
   while (next) {
     if (seen.has(next) || new URL(next).origin !== 'https://graph.microsoft.com') throw new Error('Pagination Microsoft invalide.');

@@ -1,4 +1,4 @@
-import { recordingMeetingId, recordingStart, type TeamsRecordingFile } from '@/services/teamsRecordingDirectory';
+import { recordingMeetingId, recordingOverlaps, type TeamsRecordingFile } from '@/services/teamsRecordingDirectory';
 import type { DatabaseRow } from '@/types/persistence';
 
 export async function reconcileTeamsRecordings(
@@ -10,8 +10,7 @@ export async function reconcileTeamsRecordings(
   for (const file of files) {
     const id = recordingMeetingId(file, tenant);
     if (!id || !file.file?.mimeType?.startsWith('video/') || !file.webUrl || !/^https:\/\/[a-z0-9-]+\.sharepoint\.com\//i.test(file.webUrl)) continue;
-    const start = recordingStart(file);
-    const occurrences = sessions.filter(s => s.meeting_id === id && start >= Date.parse(String(s.starts_at)) && start < Date.parse(String(s.ends_at)));
+    const occurrences = sessions.filter(s => s.meeting_id === id && recordingOverlaps(file, Date.parse(String(s.starts_at)), Date.parse(String(s.ends_at))));
     if (occurrences.length > 1) { stats.ambiguous++; continue; }
     const session = occurrences[0];
     if (!session || session.recording_url || session.mode !== 'EN_LIGNE' || ['ANNULE','REPORTE'].includes(String(session.status)) || Date.parse(String(session.ends_at)) > now) continue;

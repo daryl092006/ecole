@@ -102,6 +102,12 @@ export async function verifyMicrosoftTeamsIntegration() {
     assert.equal(ambiguous.ambiguous, 1);
     await reconcileTeamsRecordings([{ ...session, recording_url: matching.webUrl }, following], [delayed], tenant, attach, after);
     assert.equal(writes.length, 2);
+    const early = { ...matching, createdDateTime: '2026-11-16T18:06:04Z', video: { duration: 11618688 } };
+    assert.equal((await reconcileTeamsRecordings([session, following], [early], tenant, attach, after)).attached, 1);
+    const previous = { ...session, id: 'previous', starts_at: '2026-11-16T17:00:00Z', ends_at: session.starts_at };
+    assert.equal((await reconcileTeamsRecordings([previous, session], [early], tenant, attach, after)).ambiguous, 1);
+    await reconcileTeamsRecordings([session], [{ ...early, video: { duration: 60000 } }], tenant, attach, after);
+    assert.equal(writes.length, 4);
     assert.equal(confirmedMeetingUrl('https://teams.microsoft.com/fabricated', 'teams-old-session'), null);
     assert.equal(confirmedMeetingUrl(meetingUrl, null), meetingUrl);
     console.log('Teams : organisateur réel, réunions confirmées et idempotentes, liens de repli masqués et enregistrements non confondus.');
