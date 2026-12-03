@@ -7,13 +7,16 @@ export async function reconcileTeamsRecordings(
 ) {
   const stats = { attached: 0, ambiguous: 0, conflicts: 0, failed: 0 };
   const candidates = new Map<DatabaseRow, Set<string>>();
+  const onlineSessions = sessions.filter(session =>
+    session.mode === 'EN_LIGNE' && !['ANNULE', 'REPORTE'].includes(String(session.status))
+  );
   for (const file of files) {
     const id = recordingMeetingId(file, tenant);
     if (!id || !file.file?.mimeType?.startsWith('video/') || !file.webUrl || !/^https:\/\/[a-z0-9-]+\.sharepoint\.com\//i.test(file.webUrl)) continue;
-    const occurrences = sessions.filter(s => s.meeting_id === id && recordingOverlaps(file, Date.parse(String(s.starts_at)), Date.parse(String(s.ends_at))));
+    const occurrences = onlineSessions.filter(s => s.meeting_id === id && recordingOverlaps(file, Date.parse(String(s.starts_at)), Date.parse(String(s.ends_at))));
     if (occurrences.length > 1) { stats.ambiguous++; continue; }
     const session = occurrences[0];
-    if (!session || session.recording_url || session.mode !== 'EN_LIGNE' || ['ANNULE','REPORTE'].includes(String(session.status)) || Date.parse(String(session.ends_at)) > now) continue;
+    if (!session || session.recording_url || Date.parse(String(session.ends_at)) > now) continue;
     const urls = candidates.get(session) || new Set<string>();
     urls.add(file.webUrl);
     candidates.set(session, urls);

@@ -108,6 +108,9 @@ export async function verifyMicrosoftTeamsIntegration() {
     assert.equal((await reconcileTeamsRecordings([previous, session], [early], tenant, attach, after)).ambiguous, 1);
     await reconcileTeamsRecordings([session], [{ ...early, video: { duration: 60000 } }], tenant, attach, after);
     assert.equal(writes.length, 4);
+    const cancelled = { ...session, id: 'cancelled', status: 'ANNULE' };
+    await reconcileTeamsRecordings([cancelled, session], [early], tenant, attach, after);
+    assert.deepEqual(writes.slice(4), [session.id, matching.webUrl]);
     assert.equal(confirmedMeetingUrl('https://teams.microsoft.com/fabricated', 'teams-old-session'), null);
     assert.equal(confirmedMeetingUrl(meetingUrl, null), meetingUrl);
     console.log('Teams : organisateur réel, réunions confirmées et idempotentes, liens de repli masqués et enregistrements non confondus.');
