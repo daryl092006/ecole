@@ -72,7 +72,7 @@ export function filterSnapshotForAcademicYear(snapshot: RelationalSnapshot, year
   const offerings = new Map((tables.academic_offerings || []).map(row => [row.id, row]));
   const groups = new Map((tables.groups || []).map(row => [row.id, row]));
   const assignedComponents = new Map((tables.curriculum_components || []).map(row => [row.id, row]));
-  const historicalSubjects = new Set((tables.subjects || []).filter(row => row.academic_year_id && row.academic_year_id !== yearId).map(row => row.id));
+  const historicalSubjects = new Map((tables.subjects || []).filter(row => row.academic_year_id && row.academic_year_id !== yearId).map(row => [row.id, row.name]));
   const carriedComponents = new Set<string>();
   for (const assignment of tables.teaching_assignments || []) {
     const component = assignedComponents.get(String(assignment.component_id));
@@ -108,6 +108,11 @@ export function filterSnapshotForAcademicYear(snapshot: RelationalSnapshot, year
       if (next.length !== previous.length) { tables[table] = next; removed = true; }
     }
     if (!removed) break;
+  }
+  if (carriedComponents.size) {
+    tables.curriculum_components = tables.curriculum_components.map(component => carriedComponents.has(component.id)
+      ? { ...component, subject_name: historicalSubjects.get(String(component.subject_id)) }
+      : component);
   }
   const allStudentPersonIds = new Set((tables.students || []).map(student => student.person_id));
   const selectedStudents = new Set((tables.enrollments || []).map(row => row.student_id));

@@ -52,7 +52,8 @@ export default function NativeAssessmentWorkspace({ category }: { category: Asse
     const compId = row.component_id ?? assignment?.component_id;
     const comp = data.tables.curriculum_components?.find(item => item.id === compId);
     const subj = comp && data.tables.subjects?.find(item => item.id === comp.subject_id);
-    if (subj?.name) return String(subj.name);
+    const label = subj?.name || comp?.subject_name;
+    if (label) return String(label);
     const parts = String(row.name || '').split(' · ');
     return parts.length >= 2 ? parts[1] : 'Non renseignée';
   };

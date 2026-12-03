@@ -32,7 +32,7 @@ export function subjectExams(snapshot: RelationalSnapshot, now = Date.now()): Su
       id: evaluation.id, title: String(evaluation.name),
       purpose: evaluation.kind === 'RATTRAPAGE' || evaluation.session_type === 'RATTRAPAGE' ? 'RATTRAPAGE' : evaluation.kind === 'EXAMEN' ? 'EXAMEN' : 'CONTROLE_CONTINU',
       group: String(rows('groups').find(row => row.id === (assignment?.group_id || evaluation.group_id))?.name || 'Groupe non renseigné'),
-      subject: String(rows('subjects').find(row => row.id === component?.subject_id)?.name || component?.code || 'Matière non renseignée'),
+      subject: String(rows('subjects').find(row => row.id === component?.subject_id)?.name || component?.subject_name || component?.code || 'Matière non renseignée'),
       startsAt, endsAt, compositionClosesAt: Number.isFinite(start) && Number.isFinite(opens) ? new Date(Math.min(start, opens)).toISOString() : null,
       durationMinutes: Number.isInteger(durationMinutes) && durationMinutes > 0 ? durationMinutes : 0,
       room: String(rows('rooms').find(row => row.id === session?.room_id)?.name || ''), mode: String(session?.mode || ''), issue,

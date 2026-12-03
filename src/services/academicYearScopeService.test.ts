@@ -80,7 +80,7 @@ assert.equal(projectedAll.users.filter(user => user.kind === 'student').length, 
 assert.equal(projectedAll.users.filter(user => (user.kind ?? 'unclassified') === 'unclassified').length, 0);
 
 const carried = filterSnapshotForAcademicYear({ ...snapshot, tables: { ...snapshot.tables,
-  subjects: [{ id: 'OLD', academic_year_id: 'Y1' }],
+  subjects: [{ id: 'OLD', academic_year_id: 'Y1', name: 'Numérique et société' }],
   curriculum_components: [{ id: 'USED', curriculum_id: 'CUR', subject_id: 'OLD' }, { id: 'UNUSED', curriculum_id: 'CUR', subject_id: 'OLD' }],
   academic_offerings: [{ id: 'O2', curriculum_id: 'CUR', academic_year_id: 'Y2' }],
   teaching_assignments: [{ id: 'CURRENT', offering_id: 'O2', group_id: 'G2', component_id: 'USED' }],
@@ -88,3 +88,5 @@ const carried = filterSnapshotForAcademicYear({ ...snapshot, tables: { ...snapsh
 assert.deepEqual(carried.tables.teaching_assignments.map(row => row.id), ['CURRENT']);
 assert.deepEqual(carried.tables.curriculum_components.map(row => row.id), ['USED']);
 assert.deepEqual(carried.tables.subjects, []);
+
+assert.equal(carried.tables.curriculum_components[0].subject_name, 'Numérique et société');
