@@ -69,13 +69,26 @@ export function filterSnapshotForAcademicYear(snapshot: RelationalSnapshot, year
       if (Object.values(fields).some(parent => annual.has(parent))) { annual.add(table); changed = true; }
     }
   }
+  const offerings = new Map((tables.academic_offerings || []).map(row => [row.id, row]));
+  const groups = new Map((tables.groups || []).map(row => [row.id, row]));
+  const assignedComponents = new Map((tables.curriculum_components || []).map(row => [row.id, row]));
+  const historicalSubjects = new Set((tables.subjects || []).filter(row => row.academic_year_id && row.academic_year_id !== yearId).map(row => row.id));
+  const carriedComponents = new Set<string>();
+  for (const assignment of tables.teaching_assignments || []) {
+    const component = assignedComponents.get(String(assignment.component_id));
+    const offering = offerings.get(String(assignment.offering_id));
+    if (component && historicalSubjects.has(String(component.subject_id)) && offering?.academic_year_id === yearId
+      && component.curriculum_id === offering.curriculum_id && groups.get(String(assignment.group_id))?.academic_year_id === yearId) {
+      carriedComponents.add(component.id);
+    }
+  }
   for (const table of annual) tables[table] = (tables[table] || []).filter(row => {
     if (row.academic_year_id != null) return row.academic_year_id === yearId;
     // A nullable year is not evidence of membership: require a real annual parent.
     return Object.entries(map[table] || {}).some(([field, parent]) => annual.has(parent) && row[field] != null);
   });
   // A chain must reach a known year; a cycle of unknown parents is not a year.
-  const attributed = new Set<string>();
+  const attributed = new Set([...carriedComponents].map(id => `curriculum_components:${id}`));
   for (const table of annual) for (const row of tables[table] || []) if (row.academic_year_id === yearId) attributed.add(`${table}:${row.id}`);
   for (let pass = 0; pass < annual.size; pass++) {
     let added = false;
@@ -91,7 +104,7 @@ export function filterSnapshotForAcademicYear(snapshot: RelationalSnapshot, year
     let removed = false;
     for (const table of annual) {
       const previous = tables[table] || [];
-      const next = previous.filter(row => Object.entries(map[table] || {}).every(([field, parent]) => !annual.has(parent) || row[field] == null || (tables[parent] || []).some(item => item.id === row[field])));
+      const next = previous.filter(row => Object.entries(map[table] || {}).every(([field, parent]) => !annual.has(parent) || row[field] == null || (table === 'curriculum_components' && field === 'subject_id' && carriedComponents.has(row.id)) || (tables[parent] || []).some(item => item.id === row[field])));
       if (next.length !== previous.length) { tables[table] = next; removed = true; }
     }
     if (!removed) break;
