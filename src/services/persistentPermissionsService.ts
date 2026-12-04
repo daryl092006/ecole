@@ -149,7 +149,8 @@ export function filterRelationalSnapshot(snapshot: RelationalSnapshot, context: 
   for (const [name, collection] of Object.entries(tables)) {
     const permitted = name === 'people' || name === 'file_objects' || name === 'support_tickets' || name === 'support_messages' || name === 'support_categories' || name === 'support_files'
       || !!policy.get(name) && can(policy.get(name)!)
-      || self && (financial.has(name) || academic.has(name) || ['students','enrollments','enrollment_groups','enrollment_offering_contexts','student_documents','document_types','document_reviews','generated_documents','communications','communication_audiences','communication_reads','communication_files'].includes(name));
+      || self && (financial.has(name) || academic.has(name) || ['students','enrollments','enrollment_groups','enrollment_offering_contexts','student_documents','document_types','document_reviews','generated_documents','communications','communication_audiences','communication_reads','communication_files'].includes(name))
+      || (teacher || supervisor) && (can('attendance.view') || can('grade.view')) && ['students','enrollments','enrollment_groups'].includes(name);
     if (!permitted || (teacher || supervisor || self) && ['academic_rule_versions','juries','jury_members','jury_decisions','jury_grade_inputs','credit_awards'].includes(name)) continue;
     source[name] = collection.filter(row => {
       if (name === 'purchases') return purchaseIds.has(row.id);

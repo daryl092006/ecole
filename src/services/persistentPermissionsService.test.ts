@@ -62,6 +62,9 @@ const attendanceSupervisor = filterRelationalSnapshot({ ...attendanceSnapshot, t
 assert.deepEqual(attendanceSupervisor.attendances.map(row => row.id), ['other-presence']);
 assert.deepEqual(attendanceSupervisor.absence_justifications.map(row => row.id), ['other-proof']);
 assert.deepEqual(teacher.teaching_assignments.map(row => row.id),['a1']);
+assert.deepEqual(teacher.students.map(row => row.id),['s1']);
+assert.deepEqual(teacher.enrollments.map(row => row.id),['n1']);
+assert.deepEqual(teacher.enrollment_groups.map(row => row.group_id),['g1']);
 assert.deepEqual(teacher.grades.map(row => row.id),['mark1','mark2']);
 assert.equal(teacher.people.some(row => row.id === 'p2'),false);
 assert.equal(teacher.people.find(row => row.id === 'p1')?.email,undefined);
