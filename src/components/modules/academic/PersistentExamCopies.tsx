@@ -1,6 +1,6 @@
 'use client';
 import SubjectRichText from '@/components/ui/SubjectRichText';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePortal } from '@/hooks/usePortal';
 import WorkPage from '@/components/ui/WorkPage';
 import ReviewedForm from '@/components/ui/ReviewedForm';
@@ -28,6 +28,10 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
   const [batchError, setBatchError] = useState('');
   const [errorByAttempt, setErrorByAttempt] = useState<Record<string, string>>({});
   const [savedByAttempt, setSavedByAttempt] = useState<Record<string, string>>({});
+  const revisionRef = useRef(snapshot.revision);
+  useEffect(() => {
+    if (snapshot.revision > revisionRef.current) revisionRef.current = snapshot.revision;
+  }, [snapshot.revision]);
 
   const evaluation = (tables.evaluations || []).find(row => row.id === evaluationId);
   const canGrade =
@@ -98,13 +102,14 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
     setBatchError('');
     setBatchFeedback('');
     try {
-      await manageEvaluation(portal.activeRole, {
+      const saved = await manageEvaluation(portal.activeRole, {
         action: 'enter_grades',
         evaluationId,
         advanceToSaisies: evaluation?.status === 'BROUILLON',
         grades: batchReadyGrades,
-        revision: snapshot.revision,
+        revision: revisionRef.current,
       });
+      if (saved?.revision) revisionRef.current = saved.revision;
       portal.refreshCampus();
       setBatchFeedback(`${batchReadyGrades.length} note(s) enregistrée(s) avec succès sur le relevé de l’épreuve.`);
     } catch (cause) {
@@ -342,11 +347,13 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
                 {canGradeThisAttempt && candidate && (
                   <div className="card mt-2" style={{ backgroundColor: 'var(--surface-sunken)' }}>
                     {savedByAttempt[String(attempt.id)] && (
-                      <p role="status" style={{ color: 'var(--success)' }}>
+                      <p role="status" className="info-box mb-1">
                         {savedByAttempt[String(attempt.id)]}
                       </p>
                     )}
                     <ReviewedForm
+                      inlineActions
+                      completionKey={savedByAttempt[String(attempt.id)] || ''}
                       busy={busyAttemptId === String(attempt.id)}
                       error={errorByAttempt[String(attempt.id)] || ''}
                       confirmLabel="Confirmer la note de cette copie"
@@ -370,13 +377,14 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
                         setErrorByAttempt(prev => ({ ...prev, [String(attempt.id)]: '' }));
                         setSavedByAttempt(prev => ({ ...prev, [String(attempt.id)]: '' }));
                         try {
-                          await manageEvaluation(portal.activeRole, {
+                          const saved = await manageEvaluation(portal.activeRole, {
                             action: 'enter_grades',
                             evaluationId,
                             advanceToSaisies: evaluation?.status === 'BROUILLON',
                             grades: [{ candidateId: String(candidate.id), value: val, absenceStatus: null }],
-                            revision: snapshot.revision,
+                            revision: revisionRef.current,
                           });
+                          if (saved?.revision) revisionRef.current = saved.revision;
                           portal.refreshCampus();
                           setSavedByAttempt(prev => ({
                             ...prev,

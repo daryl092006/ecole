@@ -16,10 +16,11 @@ interface Props extends Omit<ComponentPropsWithoutRef<'form'>, 'onSubmit'> {
   completionKey?: string;
   validate?: () => string | null;
   reviewInitially?: boolean;
+  inlineActions?: boolean;
   onCancelReview?: () => void;
 }
 
-export default function ReviewedForm({ onConfirm, fields, consequence, confirmLabel, busy = false, error, danger = false, completionKey, validate, reviewInitially = false, onCancelReview, children, ...props }: Props) {
+export default function ReviewedForm({ onConfirm, fields, consequence, confirmLabel, busy = false, error, danger = false, completionKey, validate, reviewInitially = false, inlineActions = false, onCancelReview, children, ...props }: Props) {
   const [reviewing, setReviewing] = useState(reviewInitially);
   const [validationError, setValidationError] = useState('');
   const review = useRef<HTMLElement>(null);
@@ -40,23 +41,43 @@ export default function ReviewedForm({ onConfirm, fields, consequence, confirmLa
       <dl className="review-values">{fields.map(field => <div key={field.label}><dt>{field.label}</dt><dd>{field.previous !== undefined && field.previous !== field.value && <span className="review-previous">Avant : {field.previous || 'Non renseigné'}<br /></span>}{field.value || 'Non renseigné'}</dd></div>)}</dl>
       <p className="action-consequence">{consequence}</p>
       {error && <p className="restricted-box" role="alert">{error}</p>}
-      <DrawerActions>
-        <button
-          type="button"
-          className="btn btn-outline"
-          disabled={busy}
-          onClick={() => onCancelReview ? onCancelReview() : setReviewing(false)}
-        >
-          Revenir aux informations
-        </button>
-        <button
-          type="submit"
-          className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
-          disabled={busy}
-        >
-          {busy ? 'Enregistrement…' : confirmLabel}
-        </button>
-      </DrawerActions>
+      {inlineActions ? (
+        <div className="btn-group mt-1">
+          <button
+            type="button"
+            className="btn btn-outline"
+            disabled={busy}
+            onClick={() => onCancelReview ? onCancelReview() : setReviewing(false)}
+          >
+            Revenir aux informations
+          </button>
+          <button
+            type="submit"
+            className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
+            disabled={busy}
+          >
+            {busy ? 'Enregistrement…' : confirmLabel}
+          </button>
+        </div>
+      ) : (
+        <DrawerActions>
+          <button
+            type="button"
+            className="btn btn-outline"
+            disabled={busy}
+            onClick={() => onCancelReview ? onCancelReview() : setReviewing(false)}
+          >
+            Revenir aux informations
+          </button>
+          <button
+            type="submit"
+            className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
+            disabled={busy}
+          >
+            {busy ? 'Enregistrement…' : confirmLabel}
+          </button>
+        </DrawerActions>
+      )}
     </section>}
   </form>;
 }
