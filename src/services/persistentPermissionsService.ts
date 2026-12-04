@@ -58,6 +58,12 @@ export function filterRelationalSnapshot(snapshot: RelationalSnapshot, context: 
     : self ? personalHistoricalAssignmentIds.has(row.id) || sessionAssignmentIds.has(row.id) || rows('enrollment_groups').some(link => link.historical_only !== true && personalEnrollments.has(field(link,'enrollment_id')) && link.group_id === row.group_id)
     : rows('academic_offerings').some(offering => offering.id === row.offering_id && grantsOffering(offering,row.group_id))).filter(row => rows('academic_offerings').some(offering => offering.id === row.offering_id && grantsOffering(offering, row.group_id)));
   const assignmentIds = new Set(assignments.map(row => row.id));
+  const ownTeachingAssignments = teacher ? assignments.filter(row => row.teacher_id === context.teacherId && !row.archived_at) : [];
+  const ownTeachingIds = new Set(ownTeachingAssignments.map(row => row.id));
+  const visibleComponents = new Set(assignments.map(row => field(row, 'component_id')));
+  const teacherComponents = teacher ? rows('curriculum_components').filter(row => visibleComponents.has(row.id)) : [];
+  const teacherSubjects = new Set(teacherComponents.map(row => field(row, 'subject_id')));
+  const teacherUnits = new Set(teacherComponents.map(row => field(row, 'unit_id')));
   const offeringIds = new Set(rows('academic_offerings').filter(row => self ? rows('enrollments').some(link => personalEnrollments.has(link.id) && link.offering_id === row.id) || rows('enrollment_offering_contexts').some(link => personalEnrollments.has(field(link, 'enrollment_id')) && link.offering_id === row.id)
     : teacher || supervisor ? assignments.some(link => link.offering_id === row.id) : grantsOffering(row)).map(row => row.id));
   const groupIds = new Set(rows('group_offerings').filter(row => offeringIds.has(field(row,'offering_id')) && (self || teacher || supervisor || rows('academic_offerings').some(offering => offering.id === row.offering_id && grantsOffering(offering,row.group_id))) && (!teacher && !supervisor && !self
@@ -167,7 +173,10 @@ export function filterRelationalSnapshot(snapshot: RelationalSnapshot, context: 
       if (name === 'communication_reads') return communicationIds.has(field(row,'communication_id')) && row.account_id === context.accountId;
       if (name === 'communication_files') return communicationIds.has(field(row,'communication_id'));
       if (name === 'file_objects') return false; // Autorisation séparée par le propriétaire de la pièce.
-      if (['cycles','levels','programs','tracks','subjects','sites','rooms','academic_years','document_types','document_requirements','fee_types','fee_rates','annual_fee_schedules','annual_payment_channels'].includes(name)) return true;
+      if (name === 'subjects') return !teacher || teacherSubjects.has(row.id);
+      if (teacher && name === 'curriculum_components') return visibleComponents.has(row.id);
+      if (teacher && name === 'teaching_units') return teacherUnits.has(row.id);
+      if (['cycles','levels','programs','tracks','sites','rooms','academic_years','document_types','document_requirements','fee_types','fee_rates','annual_fee_schedules','annual_payment_channels'].includes(name)) return true;
       if (name === 'accounts') return unscoped && can('user.manage') || row.id === context.accountId;
       if (name === 'role_grants') return unscoped || row.account_id === context.accountId;
       if (name === 'teaching_assignments') return assignmentIds.has(row.id);
@@ -201,7 +210,15 @@ export function filterRelationalSnapshot(snapshot: RelationalSnapshot, context: 
       if (name === 'jury_decisions') return decisionIds.has(row.id);
       if (row.decision_id) return decisionIds.has(field(row,'decision_id'));
       if (name === 'generated_documents') return studentIds.has(field(row,'student_id'));
-      if (name === 'course_resources') return !row.archived_at && offeringIds.has(field(row, 'offering_id')) && groupIds.has(field(row, 'group_id'));
+      if (name === 'course_resources') {
+        if (row.archived_at || !offeringIds.has(field(row, 'offering_id')) || !groupIds.has(field(row, 'group_id'))) return false;
+        if (!teacher) return true;
+        if (row.session_id) return !!sessionScopes.get(field(row, 'session_id'))?.some(participant =>
+          participant.group_id === row.group_id && participant.offering_id === row.offering_id);
+        if (row.assignment_id) return ownTeachingIds.has(field(row, 'assignment_id'));
+        return ownTeachingAssignments.some(assignment => assignment.component_id === row.component_id
+          && assignment.group_id === row.group_id && assignment.offering_id === row.offering_id);
+      }
       if (name === 'complaint_notifications') return row.account_id === context.accountId && row.role_code === context.roleCode;
       if (name === 'support_tickets') return supportIds.has(row.id);
       if (name === 'support_messages') return supportIds.has(field(row, 'ticket_id'));
