@@ -60,6 +60,7 @@ export function filterRelationalSnapshot(snapshot: RelationalSnapshot, context: 
   const assignmentIds = new Set(assignments.map(row => row.id));
   const ownTeachingAssignments = teacher ? assignments.filter(row => row.teacher_id === context.teacherId && !row.archived_at) : [];
   const ownTeachingIds = new Set(ownTeachingAssignments.map(row => row.id));
+  const ownComponentIds = new Set(ownTeachingAssignments.map(row => field(row, 'component_id')));
   const visibleComponents = new Set(assignments.map(row => field(row, 'component_id')));
   const teacherComponents = teacher ? rows('curriculum_components').filter(row => visibleComponents.has(row.id)) : [];
   const teacherSubjects = new Set(teacherComponents.map(row => field(row, 'subject_id')));
@@ -174,7 +175,10 @@ export function filterRelationalSnapshot(snapshot: RelationalSnapshot, context: 
       if (name === 'communication_files') return communicationIds.has(field(row,'communication_id'));
       if (name === 'file_objects') return false; // Autorisation séparée par le propriétaire de la pièce.
       if (name === 'subjects') return !teacher || teacherSubjects.has(row.id);
-      if (teacher && name === 'curriculum_components') return visibleComponents.has(row.id);
+      if (name === 'curriculum_components') return visibleComponents.has(row.id)
+        || !teacher && (curriculumIds.has(field(row, 'curriculum_id')) || unscoped && !self && !supervisor);
+      if (teacher && (name === 'syllabuses' || name === 'assessment_weights')) return ownComponentIds.has(field(row, 'component_id'));
+      if (teacher && name === 'group_offerings') return assignments.some(a => a.group_id === row.group_id && a.offering_id === row.offering_id);
       if (teacher && name === 'teaching_units') return teacherUnits.has(row.id);
       if (['cycles','levels','programs','tracks','sites','rooms','academic_years','document_types','document_requirements','fee_types','fee_rates','annual_fee_schedules','annual_payment_channels'].includes(name)) return true;
       if (name === 'accounts') return unscoped && can('user.manage') || row.id === context.accountId;

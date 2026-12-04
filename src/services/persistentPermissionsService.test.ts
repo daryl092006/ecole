@@ -50,6 +50,8 @@ const courseScope: RelationalSnapshot = { ...snapshot, tables: { ...snapshot.tab
   ],
   curriculum_components: [{ id: 'math', subject_id: 'm' }, { id: 'history', subject_id: 'h' }, { id: 'unused', subject_id: 'u' }],
   subjects: [{ id: 'm' }, { id: 'h' }, { id: 'u' }],
+  syllabuses: [{ id: 'plan-m', component_id: 'math', curriculum_id: 'c1' }, { id: 'plan-h', component_id: 'history', curriculum_id: 'c1' }],
+  assessment_weights: [{ id: 'weight-m', component_id: 'math', curriculum_id: 'c1' }, { id: 'weight-h', component_id: 'history', curriculum_id: 'c1' }],
   sessions: [
     { ...commonGroup, id: 'regular', teacher_id: 't2', assignment_id: 'a2' },
     { ...commonGroup, id: 'replacement', teacher_id: 't2', replacement_teacher_id: 't3', assignment_id: 'a2' },
@@ -65,10 +67,14 @@ const courseScope: RelationalSnapshot = { ...snapshot, tables: { ...snapshot.tab
 } };
 const teacherCourses = (teacherId: string) => filterRelationalSnapshot(courseScope, context(ROLES.ENS, { teacherId })).tables;
 assert.deepEqual(teacherCourses('t1').subjects.map(row => row.id), ['m']);
+assert.deepEqual(teacherCourses('t1').syllabuses.map(row => row.id), ['plan-m']);
+assert.deepEqual(teacherCourses('t1').assessment_weights.map(row => row.id), ['weight-m']);
+assert.deepEqual(teacherCourses('t1').group_offerings.map(row => row.group_id), ['g1']);
 assert.deepEqual(teacherCourses('t1').sessions, []);
 assert.deepEqual(teacherCourses('t1').course_resources.map(row => row.id), ['math-file', 'math-shared']);
 assert.deepEqual(teacherCourses('t2').course_resources.map(row => row.id), ['history-file', 'history-shared', 'regular-file', 'replacement-file']);
 assert.deepEqual(teacherCourses('t3').sessions.map(row => row.id), ['replacement']);
+assert.deepEqual(teacherCourses('t3').syllabuses, []);
 assert.deepEqual(teacherCourses('t3').course_resources.map(row => row.id), ['replacement-file']);
 const attendanceSnapshot: RelationalSnapshot = { ...snapshot, tables: { ...snapshot.tables,
   enrollment_groups: snapshot.tables.enrollment_groups.map(row => ({ ...row, offering_id: 'o1', valid_from: '2026-01-01' })),

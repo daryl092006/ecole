@@ -78,7 +78,7 @@ export function filterSnapshotForAcademicYear(snapshot: RelationalSnapshot, year
     const component = assignedComponents.get(String(assignment.component_id));
     const offering = offerings.get(String(assignment.offering_id));
     if (component && historicalSubjects.has(String(component.subject_id)) && offering?.academic_year_id === yearId
-      && component.curriculum_id === offering.curriculum_id && groups.get(String(assignment.group_id))?.academic_year_id === yearId) {
+      && component.curriculum_id && component.curriculum_id === offering.curriculum_id && groups.get(String(assignment.group_id))?.academic_year_id === yearId) {
       carriedComponents.add(component.id);
     }
   }
