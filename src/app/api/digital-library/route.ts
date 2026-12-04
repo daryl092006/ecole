@@ -87,7 +87,7 @@ export async function GET(request: Request) {
     }
 
     // Teacher without global student.view sees the first team credentials for their own consultation
-    const canViewAllStudents = auth.context.permissions.includes('student.view') || [ROLES.IT, ROLES.DG, ROLES.DGA, ROLES.DA, ROLES.LOG].includes(auth.context.role as typeof ROLES.IT);
+    const canViewAllStudents = auth.context.role !== ROLES.ENS && (auth.context.permissions.includes('student.view') || [ROLES.IT, ROLES.DG, ROLES.DGA, ROLES.DA, ROLES.LOG].includes(auth.context.role as typeof ROLES.IT));
 
     return Response.json(
       {
@@ -95,7 +95,9 @@ export async function GET(request: Request) {
         isStudent: false,
         myAllocation: null,
         allocations: canViewAllStudents ? allAllocations : [],
-        teams: YOUSCRIBE_TEAMS,
+        teams: canViewAllStudents ? YOUSCRIBE_TEAMS : YOUSCRIBE_TEAMS.slice(0, 1).map(team => ({
+          teamEmail: team.teamEmail, youScribePassword: team.youScribePassword,
+        })),
       },
       { headers: { 'Cache-Control': 'private, no-store' } }
     );

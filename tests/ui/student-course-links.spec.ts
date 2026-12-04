@@ -8,6 +8,38 @@ import { installResponsiveAudit } from './responsive-audit-fixture';
 const joinUrl = 'https://teams.microsoft.com/l/meetup-join/confirmed-session';
 const replayUrl = 'https://escen.sharepoint.com/sites/cours/recording.mp4';
 
+test('Bibliothèque enseignant : seul le compte pédagogique est transmis', async () => {
+  const context = securityContext(ROLES.ENS);
+  const { snapshot: campus } = evaluationSecurityRoute(context);
+  const client = { rpc: async (name: string) => ({ data: name === 'escen_backend_snapshot' ? campus : { currentYearId: securityIds.year } }) };
+  const route = loadSecurityApi('app/api/digital-library/route.ts', client, context) as { GET: (request: Request) => Promise<Response> };
+  const response = await route.GET(new Request('http://local.test/api/digital-library', { headers: { 'x-escen-year': securityIds.year } }));
+  expect(response.status).toBe(200);
+  const directory = await response.json();
+  expect(directory.allocations.length).toBe(0);
+  expect(directory.teams.length).toBe(1);
+  expect(Object.keys(directory.teams[0]).sort()).toEqual(['teamEmail', 'youScribePassword']);
+});
+
+test('Bibliothèque enseignant : affichage du compte autorisé et indisponibilité après une erreur', async ({ page }) => {
+  await authenticateFixture(page);
+  await page.route('**/api/session', route => route.fulfill({ json: {
+    capabilities: fixtureCapabilities, accountId: uuid(900), name: 'Enseignant test', email: 'prof@example.test',
+    role: ROLES.ENS, availableRoles: [ROLES.ENS], teacherId: securityIds.teacher, mustChangePassword: false,
+  } }));
+  await page.route('**/api/campus', route => route.fulfill({ json: snapshot }));
+  await page.route('**/api/digital-library', route => route.fulfill({ json: {
+    selectedYearId: securityIds.year, allocations: [], myAllocation: null, teams: [{ teamEmail: 'bibliotheque@example.test', youScribePassword: 'test' }],
+  } }));
+  await page.goto('/academique/bibliotheque');
+  await expect(page.getByText('bibliotheque@example.test', { exact: true })).toBeVisible();
+  await expect(page.getByText('Étudiants inscrits équipés')).toHaveCount(0);
+  await page.route('**/api/digital-library', route => route.fulfill({ status: 503, json: {} }));
+  await page.reload();
+  await expect(page.getByRole('alert').filter({ hasText: 'bibliothèque numérique' })).toBeVisible();
+  await expect(page.getByText('bibliotheque@example.test', { exact: true })).toHaveCount(0);
+});
+
 test('Une affectation enseignant sans séance reste distincte du planning des autres groupes', async () => {
   const context = securityContext(ROLES.ENS);
   const { snapshot: campus } = evaluationSecurityRoute(context);

@@ -1,3 +1,4 @@
+import 'server-only';
 import type { RoleName } from '@/types/permissions';
 
 export interface YouScribeTeamConfig {

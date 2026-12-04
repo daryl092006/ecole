@@ -7,13 +7,7 @@ import { roleHeaderValue } from '@/services/remoteCampusService';
 import { academicYearRequestHeaders } from '@/services/academicYearSelection';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { ROLES } from '@/types/permissions';
-import {
-  computeLibraryAllocations,
-  YOUSCRIBE_TEAMS,
-  type EnrolledStudentCandidate,
-  type StudentLibraryAllocation,
-  type YouScribeTeamConfig,
-} from '@/services/digitalLibraryService';
+import type { StudentLibraryAllocation, YouScribeTeamConfig } from '@/services/digitalLibraryService';
 import PageHeader from '@/components/ui/PageHeader';
 import WorkspaceSummary from '@/components/ui/WorkspaceSummary';
 import DataPanel from '@/components/ui/DataPanel';
@@ -27,12 +21,12 @@ interface DigitalLibraryDirectoryResponse {
   isStudent: boolean;
   myAllocation: StudentLibraryAllocation | null;
   allocations: StudentLibraryAllocation[];
-  teams: YouScribeTeamConfig[];
+  teams: Pick<YouScribeTeamConfig, 'teamEmail' | 'youScribePassword'>[];
 }
 
 export default function DigitalLibraryWorkspace() {
   const portal = usePortal();
-  const { activeRole, session, relationalSnapshot, academicYearContext, academicYearSelection } = portal;
+  const { activeRole, academicYearSelection } = portal;
   const [remote, setRemote] = useState<DigitalLibraryDirectoryResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [copiedField, setCopiedField] = useState('');
@@ -45,6 +39,7 @@ export default function DigitalLibraryWorkspace() {
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    setRemote(null);
     void (async () => {
       try {
         const { data } = await getSupabaseBrowserClient().auth.getSession();
@@ -63,7 +58,7 @@ export default function DigitalLibraryWorkspace() {
           if (!controller.signal.aborted) setRemote(json);
         }
       } catch {
-        // Fallback local ci-dessous
+        if (!controller.signal.aborted) setRemote(null);
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -71,75 +66,8 @@ export default function DigitalLibraryWorkspace() {
     return () => controller.abort();
   }, [activeRole, academicYearSelection]);
 
-  const currentYearId =
-    remote?.selectedYearId ||
-    academicYearContext?.selectedYearId ||
-    academicYearContext?.currentYearId ||
-    'cbd8ee33-b322-43b2-9876-99636e5891d8';
-
-  const fallbackAllocations = useMemo<StudentLibraryAllocation[]>(() => {
-    const tables = relationalSnapshot.tables || {};
-    const students = tables.students || [];
-    const people = tables.people || [];
-    const enrollments = tables.enrollments || [];
-    const offerings = tables.academic_offerings || [];
-    const enrollmentGroups = tables.enrollment_groups || [];
-    const groups = tables.groups || [];
-
-    const peopleMap = new Map(people.map(p => [String(p.id), p]));
-    const offeringsYearMap = new Map(offerings.map(o => [String(o.id), String(o.academic_year_id)]));
-    const groupsMap = new Map(groups.map(g => [String(g.id), String(g.name || 'Classe')]));
-
-    const result: EnrolledStudentCandidate[] = [];
-    const seenStudents = new Set<string>();
-
-    for (const enr of enrollments) {
-      if (enr.archived_at) continue;
-      const status = String(enr.status || '');
-      if (!['INSCRIT', 'REINSCRIT'].includes(status)) continue;
-      const offYearId = offeringsYearMap.get(String(enr.offering_id));
-      if (currentYearId && offYearId && offYearId !== currentYearId) continue;
-
-      const studentId = String(enr.student_id || '');
-      if (!studentId || seenStudents.has(studentId)) continue;
-      const student = students.find(s => String(s.id) === studentId && !s.archived_at);
-      if (!student) continue;
-
-      const person = peopleMap.get(String(student.person_id));
-      const eg = enrollmentGroups.find(
-        item => String(item.enrollment_id) === String(enr.id) && !item.valid_until && item.historical_only !== true
-      );
-      const groupName = eg ? (groupsMap.get(String(eg.group_id)) || 'Inscrit') : 'Inscrit';
-
-      seenStudents.add(studentId);
-      result.push({
-        studentId,
-        matricule: String(student.matricule || ''),
-        firstname: String(person?.firstname || ''),
-        lastname: String(person?.lastname || ''),
-        groupName,
-        enrollmentStatus: status,
-      });
-    }
-
-    return computeLibraryAllocations(result);
-  }, [relationalSnapshot.tables, currentYearId]);
-
-  const allocations = remote?.allocations?.length ? remote.allocations : fallbackAllocations;
-
-  const myAllocation = useMemo(() => {
-    if (remote?.myAllocation) return remote.myAllocation;
-    if (!session) return null;
-    if (session.studentId) {
-      const byId = allocations.find(a => a.studentId === session.studentId);
-      if (byId) return byId;
-    }
-    if (session.matricule) {
-      const byMat = allocations.find(a => a.matricule.toLowerCase() === session.matricule!.toLowerCase());
-      if (byMat) return byMat;
-    }
-    return null;
-  }, [remote?.myAllocation, allocations, session]);
+  const allocations = useMemo(() => remote?.allocations ?? [], [remote]);
+  const myAllocation = remote?.myAllocation;
 
   const copyValue = (key: string, value: string) => {
     void navigator.clipboard?.writeText(value);
@@ -164,9 +92,12 @@ export default function DigitalLibraryWorkspace() {
     });
   }, [allocations, groupFilter, teamFilter, search]);
 
-  if (loading && !remote && !fallbackAllocations.length) {
+  if (loading) {
     return <LoadingState label="Chargement de vos accès à la bibliothèque numérique…" />;
   }
+
+  if (!remote) return <p className="restricted-box" role="alert">La bibliothèque numérique est temporairement indisponible.</p>;
+  const teams = remote.teams;
 
   return (
     <div className="domain-workspace workspace-stack">
@@ -273,7 +204,7 @@ export default function DigitalLibraryWorkspace() {
         )
       ) : (
         <>
-          <WorkspaceSummary
+          {activeRole !== ROLES.ENS && <WorkspaceSummary
             label="Attribution des accès YouScribe (Année 2026-2027)"
             items={[
               {
@@ -291,12 +222,12 @@ export default function DigitalLibraryWorkspace() {
               },
               {
                 label: 'Comptes biblioteam actifs',
-                value: `${YOUSCRIBE_TEAMS.length} équipes`,
+                value: `${teams.length} équipes`,
                 description: 'biblioteam@escen.university à biblioteam18@escen.university',
                 icon: <Library size={21} />,
               },
             ]}
-          />
+          />}
 
           {allocations.length > 0 ? (
             <DataPanel
@@ -330,8 +261,8 @@ export default function DigitalLibraryWorkspace() {
                   <label className="form-group">
                     Filtrer par compte biblioteam
                     <select className="select-input" value={teamFilter} onChange={e => setTeamFilter(e.target.value)}>
-                      <option value="">Tous les comptes ({YOUSCRIBE_TEAMS.length})</option>
-                      {YOUSCRIBE_TEAMS.map(t => (
+                      <option value="">Tous les comptes ({teams.length})</option>
+                      {teams.map(t => (
                         <option key={t.teamEmail} value={t.teamEmail}>{t.teamEmail}</option>
                       ))}
                     </select>
@@ -394,13 +325,13 @@ export default function DigitalLibraryWorkspace() {
                 <div className="card" style={{ borderLeft: '4px solid var(--primary, #01b4d5)' }}>
                   <dt style={{ fontSize: '0.82rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Identifiant YouScribe</dt>
                   <dd style={{ marginTop: '0.45rem' }}>
-                    <code style={{ fontSize: '1.05rem', fontWeight: 700 }}>{YOUSCRIBE_TEAMS[0].teamEmail}</code>
+                    <code style={{ fontSize: '1.05rem', fontWeight: 700 }}>{teams[0]?.teamEmail}</code>
                   </dd>
                 </div>
                 <div className="card" style={{ borderLeft: '4px solid var(--primary, #01b4d5)' }}>
                   <dt style={{ fontSize: '0.82rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Mot de passe YouScribe</dt>
                   <dd style={{ marginTop: '0.45rem' }}>
-                    <code style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary, #01b4d5)' }}>{YOUSCRIBE_TEAMS[0].youScribePassword}</code>
+                    <code style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary, #01b4d5)' }}>{teams[0]?.youScribePassword}</code>
                   </dd>
                 </div>
               </div>
