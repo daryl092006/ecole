@@ -11,10 +11,17 @@ import ResponsiveTable from '@/components/ui/ResponsiveTable';
 import ReferenceCrudWorkspace from './ReferenceCrudWorkspace';
 import CourseAssignmentDialog from './CourseAssignmentDialog';
 import { formatSubjectCode } from '@/services/resaoCodeService';
+import { ROLES } from '@/types/permissions';
+import { sessionParticipants } from '@/services/sessionParticipantsService';
 
 export default function ProgramsCoursesWorkspace() {
   const portal = usePortal();
   const tables = portal.relationalSnapshot.tables;
+  const teacherView = portal.activeRole === ROLES.ENS;
+  const visibleAssignments = (tables.teaching_assignments || []).filter(row => !row.archived_at);
+  const belongsToGroup = (componentId: string, id?: string) => !teacherView || visibleAssignments.some(a => a.group_id === id && a.component_id === componentId);
+  const scheduledAssignmentIds = new Set(teacherView ? (tables.sessions || []).filter(s => !['ANNULE', 'REPORTE'].includes(String(s.status)))
+    .flatMap(s => sessionParticipants(portal.relationalSnapshot, s).map(p => p.assignment_id)) : []);
   const [groupId, setGroupId] = useState('');
   const [semesterId, setSemesterId] = useState('');
   const [subjectQuery, setSubjectQuery] = useState('');
@@ -43,7 +50,8 @@ export default function ProgramsCoursesWorkspace() {
     }
   }, [tables.curriculum_semesters, year?.name, portal]);
 
-  const yearGroups = (tables.groups || []).filter(row => !row.archived_at && (!year || row.academic_year_id === year.id));
+  const yearGroups = (tables.groups || []).filter(row => !row.archived_at && (!year || row.academic_year_id === year.id)
+    && (!teacherView || visibleAssignments.some(a => a.group_id === row.id)));
   const programs = (tables.programs || []).filter(row => !row.archived_at && row.active !== false);
   const allCurricula = (tables.curricula || []).filter(row => !row.archived_at && row.status !== 'ARCHIVED');
 
@@ -52,7 +60,8 @@ export default function ProgramsCoursesWorkspace() {
         const lvl = (tables.levels || []).find(l => l.id === grp.level_id);
         const grpOfferingIds = new Set(
           (tables.group_offerings || [])
-            .filter(row => !row.archived_at && row.group_id === grp.id)
+            .filter(row => !row.archived_at && row.group_id === grp.id
+              && (!teacherView || visibleAssignments.some(a => a.group_id === grp.id && a.offering_id === row.offering_id)))
             .map(row => String(row.offering_id))
         );
         const grpOfferings = (tables.academic_offerings || []).filter(row => !row.archived_at && grpOfferingIds.has(row.id));
@@ -61,7 +70,7 @@ export default function ProgramsCoursesWorkspace() {
           candidateCurricula.find(c => (tables.curriculum_components || []).some(comp => !comp.archived_at && comp.curriculum_id === c.id)) ||
           candidateCurricula.find(c => (tables.curriculum_semesters || []).some(sem => !sem.archived_at && sem.curriculum_id === c.id)) ||
           candidateCurricula[0] ||
-          allCurricula.find(c => c.level_id === grp.level_id);
+          (!teacherView ? allCurricula.find(c => c.level_id === grp.level_id) : undefined);
         const rawName = String(grp.name);
         const suffix =
           lvl &&
@@ -78,7 +87,7 @@ export default function ProgramsCoursesWorkspace() {
           isRealGroup: true,
         };
       })
-    : [
+    : teacherView ? [] : [
         ...allCurricula.map(c => {
           const lvl = (tables.levels || []).find(l => l.id === c.level_id);
           const prog = programs.find(p => p.id === c.program_id);
@@ -114,7 +123,7 @@ export default function ProgramsCoursesWorkspace() {
   const effectiveSemesterId = semesterId || semesters[0]?.id || '';
   const showAllSemesters = effectiveSemesterId === 'ALL';
   const semester = semesters.find(row => row.id === effectiveSemesterId);
-  const allCurriculumComponents = (tables.curriculum_components || []).filter(row => !row.archived_at && row.curriculum_id === curriculum?.id);
+  const allCurriculumComponents = (tables.curriculum_components || []).filter(row => !row.archived_at && row.curriculum_id === curriculum?.id && belongsToGroup(row.id, selectedOption?.id));
   const components = allCurriculumComponents.filter(row => {
     if (showAllSemesters) return true;
     if (!semester) return false;
@@ -189,7 +198,7 @@ export default function ProgramsCoursesWorkspace() {
       const p = s ? (tables.people || []).find(row => row.id === s.person_id) : undefined;
       return p ? `${String(p.firstname || '').trim()} ${String(p.lastname || '').trim()}`.trim() : '';
     }).filter(Boolean))];
-    return { component, subject, compSem, code, scheduleHref, groupOffering, assignedTeacherNames };
+    return { component, subject, compSem, code, scheduleHref, groupOffering, assignedTeacherNames, scheduled: compAssignments.some(a => scheduledAssignmentIds.has(a.id)) };
   }).filter((row): row is NonNullable<typeof row> => Boolean(row));
 
   const visibleComponentRows = normalizedSubjectQuery
@@ -294,7 +303,7 @@ export default function ProgramsCoursesWorkspace() {
             <tbody>
               {groupOptions.map(opt => {
                 const count = opt.curriculum
-                  ? (tables.curriculum_components || []).filter(c => !c.archived_at && c.curriculum_id === opt.curriculum?.id).length
+                  ? (tables.curriculum_components || []).filter(c => !c.archived_at && c.curriculum_id === opt.curriculum?.id && belongsToGroup(c.id, opt.id)).length
                   : 0;
                 return (
                   <tr key={opt.id} style={{ cursor: 'pointer' }} onClick={() => selectGroup(opt.id)}>
@@ -333,7 +342,7 @@ export default function ProgramsCoursesWorkspace() {
       ) : !semesters.length ? (
         <p className="cell-sub">Ce programme ne contient pas encore de semestre.</p>
       ) : (
-        <div className="table-wrap" aria-label="Matières du semestre">
+        <div className="table-wrap" role="region" aria-label="Matières du semestre">
           <ResponsiveTable className="data-table">
             <thead>
               <tr>
@@ -346,9 +355,9 @@ export default function ProgramsCoursesWorkspace() {
               </tr>
             </thead>
             <tbody>
-              {visibleComponentRows.map(({ component, subject, compSem, code, scheduleHref, groupOffering, assignedTeacherNames }) => (
+              {visibleComponentRows.map(({ component, subject, compSem, code, scheduleHref, groupOffering, assignedTeacherNames, scheduled }) => (
                 <tr key={component.id}>
-                  <td><strong>{String(subject.name)}</strong></td>
+                  <td><strong>{String(subject.name)}</strong>{teacherView && !scheduled && <div className="cell-sub">Aucune séance programmée</div>}</td>
                   <td><code>{code || '—'}</code></td>
                   {showAllSemesters && <td>{semLabel(compSem || semesters[0]) || 'Semestre 1'}</td>}
                   <td>{component.credits != null ? String(component.credits) : <span className="cell-sub">—</span>}</td>

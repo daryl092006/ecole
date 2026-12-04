@@ -112,7 +112,8 @@ function buildDirectory(
   scoped: RelationalSnapshot,
   selectedYearId: string | null,
   canManage: boolean,
-  canScheduleOnline: boolean
+  canScheduleOnline: boolean,
+  teacherView: boolean
 ): CourseResourcesDirectory {
   const rows = (table: string) => scoped.tables[table] || [];
   const allRows = (table: string) => annual.tables[table] || snapshot.tables[table] || [];
@@ -149,9 +150,9 @@ function buildDirectory(
     return person ? `${String(person.firstname || '')} ${String(person.lastname || '')}`.trim() : 'Équipe académique';
   };
 
-  const sessions = rows('sessions').filter(s => !['ANNULE'].includes(String(s.status)));
+  const sessions = rows('sessions').filter(s => s.status !== 'ANNULE' && (!teacherView || s.status !== 'REPORTE'));
   const participations = rows('session_participants');
-  const allParticipations = allRows('session_participants').filter(p => p.active !== false);
+  const allParticipations = (teacherView ? participations : allRows('session_participants')).filter(p => p.active !== false);
   const rawResources = (rows('course_resources') || []).filter(r => !r.archived_at);
 
   const sessionGroupInfo = (s: Record<string, unknown>) => {
@@ -202,7 +203,7 @@ function buildDirectory(
         participations.filter(p => String(p.assignment_id) === assignmentId).map(p => String(p.session_id))
       );
       const directSessions = sessions.filter(s => s.assignment_id === assignmentId || partSessionIds.has(String(s.id)));
-      const courseSessions = directSessions.length > 0
+      const courseSessions = teacherView || directSessions.length > 0
         ? directSessions
         : sessions.filter(s => {
             const meta = assignmentMeta.get(String(s.assignment_id));
@@ -216,13 +217,17 @@ function buildDirectory(
             );
           });
       const onlineCount = courseSessions.filter(s => s.mode === 'EN_LIGNE').length;
-      const courseRes = rawResources.filter(
-        r =>
-          r.assignment_id === assignmentId ||
+      const courseRes = rawResources.filter(r => {
+        if (teacherView) {
+          if (r.session_id) return directSessions.some(session => session.id === r.session_id);
+          if (r.assignment_id) return r.assignment_id === assignmentId;
+          return r.group_id === groupId && r.component_id === componentId && r.offering_id === offeringId;
+        }
+        return r.assignment_id === assignmentId ||
           (r.session_id && partSessionIds.has(String(r.session_id))) ||
           (r.group_id === groupId && r.component_id === componentId) ||
-          (Boolean(comp?.subjectId) && componentsMap.get(String(r.component_id))?.subjectId === comp?.subjectId && assignmentMeta.get(String(r.assignment_id))?.levelId === String(offering?.level_id))
-      );
+          (Boolean(comp?.subjectId) && componentsMap.get(String(r.component_id))?.subjectId === comp?.subjectId && assignmentMeta.get(String(r.assignment_id))?.levelId === String(offering?.level_id));
+      });
       const recordedSessionIds = new Set([
         ...courseRes.filter(r => r.kind === 'ENREGISTREMENT' && r.session_id).map(r => String(r.session_id)),
         ...courseSessions.filter(s => Boolean(s.recording_url)).map(s => String(s.id)),
@@ -254,7 +259,7 @@ function buildDirectory(
     })
     .sort((a, b) => a.groupName.localeCompare(b.groupName) || a.subjectName.localeCompare(b.subjectName));
 
-  const onlineSessions: OnlineCourseSessionItem[] = rows('sessions')
+  const onlineSessions: OnlineCourseSessionItem[] = (teacherView ? sessions : rows('sessions'))
     .map(s => {
       const assignment = allRows('teaching_assignments').find(a => a.id === s.assignment_id);
       const compId = String(assignment?.component_id || '');
@@ -414,7 +419,7 @@ export async function GET(request: Request) {
     const canManage = writableYear && data.context.permissions.includes('course_resource.manage');
     const canScheduleOnline = writableYear && data.context.role !== ROLES.DEL && (data.context.permissions.includes('schedule.update') || data.context.permissions.includes('course_resource.manage'));
 
-    const directory = buildDirectory(data.snapshot, data.annual, data.scoped, data.year.selectedYearId, canManage, canScheduleOnline);
+    const directory = buildDirectory(data.snapshot, data.annual, data.scoped, data.year.selectedYearId, canManage, canScheduleOnline, data.context.role === ROLES.ENS);
     return Response.json(directory, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return errorResponse(error);

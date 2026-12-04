@@ -16,6 +16,7 @@ import PageHeader from '@/components/ui/PageHeader';
 import LoadingState from '@/components/ui/LoadingState';
 import ErrorState from '@/components/ui/ErrorState';
 import ResponsiveTable from '@/components/ui/ResponsiveTable';
+import { ROLES } from '@/types/permissions';
 import WorkPage from '@/components/ui/WorkPage';
 import ReviewedForm from '@/components/ui/ReviewedForm';
 import DrawerActions from '@/components/ui/DrawerActions';
@@ -159,9 +160,12 @@ export default function CourseResourcesWorkspace() {
     );
   }
 
+  const teacherView = activeRole === ROLES.ENS;
+  const scheduledGroups = directory.onlineSessions.filter(s => s.mode === 'EN_LIGNE').flatMap(s =>
+    (s.groupIds?.length ? s.groupIds : [s.groupId]).map(id => [id, directory.courses.find(c => c.groupId === id)?.groupName || s.groupName] as const));
   const groups = Array.from(
     new Map(
-      [
+      teacherView && view === 'online' ? scheduledGroups : [
         ...directory.resources.map(r => [r.groupId, r.groupName] as const),
         ...directory.courses.map(c => [c.groupId, c.groupName] as const),
         ...directory.onlineSessions.map(s => [s.groupId, s.groupName] as const),
@@ -326,7 +330,7 @@ export default function CourseResourcesWorkspace() {
             type="button"
             className={`btn ${view === 'courses' ? 'btn-primary' : 'btn-outline'}`}
             aria-pressed={view === 'courses'}
-            onClick={() => setView('courses')}
+            onClick={() => { setView('courses'); setGroupFilter(''); }}
           >
             Cours ({filteredCourses.length})
           </button>
@@ -342,7 +346,7 @@ export default function CourseResourcesWorkspace() {
             type="button"
             className={`btn ${view === 'online' ? 'btn-primary' : 'btn-outline'}`}
             aria-pressed={view === 'online'}
-            onClick={() => setView('online')}
+            onClick={() => { setView('online'); setGroupFilter(''); }}
           >
             Séances en ligne et enregistrements ({onlineOnlySessions.length})
           </button>
@@ -406,7 +410,7 @@ export default function CourseResourcesWorkspace() {
                   <td>{course.teacherName}</td>
                   <td className="course-metric-cell">
                     <div>
-                      {course.totalSessions} {course.totalSessions > 1 ? 'séances' : 'séance'} · {course.resourcesCount} {course.resourcesCount > 1 ? 'supports' : 'support'}
+                      {teacherView && course.totalSessions === 0 ? 'Aucune séance programmée' : `${course.totalSessions} ${course.totalSessions > 1 ? 'séances' : 'séance'}`} · {course.resourcesCount} {course.resourcesCount > 1 ? 'supports' : 'support'}
                     </div>
                     {course.onlineSessions > 0 && (
                       <div className="cell-sub">

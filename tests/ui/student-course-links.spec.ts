@@ -8,6 +8,27 @@ import { installResponsiveAudit } from './responsive-audit-fixture';
 const joinUrl = 'https://teams.microsoft.com/l/meetup-join/confirmed-session';
 const replayUrl = 'https://escen.sharepoint.com/sites/cours/recording.mp4';
 
+test('Une affectation enseignant sans séance reste distincte du planning des autres groupes', async () => {
+  const context = securityContext(ROLES.ENS);
+  const { snapshot: campus } = evaluationSecurityRoute(context);
+  campus.tables.academic_offerings[0].level_id = uuid(205);
+  campus.tables.levels = [{ id: uuid(205), name: 'Master' }];
+  campus.tables.sessions = [0, 1].map(index => ({
+    id: uuid(800 + index), assignment_id: securityIds.assignment(index), offering_id: uuid(40),
+    group_id: index ? securityIds.otherGroup : securityIds.group, teacher_id: index ? uuid(21) : securityIds.teacher,
+    starts_at: '2026-06-16T18:30:00Z', status: 'PLANIFIE', mode: 'EN_LIGNE',
+  }));
+  const client = { rpc: async (name: string) => ({ data: name === 'escen_backend_snapshot' ? campus : { currentYearId: securityIds.year } }) };
+  const route = loadSecurityApi('app/api/course-resources/route.ts', client, context) as { GET: (request: Request) => Promise<Response> };
+  const response = await route.GET(new Request('http://local.test/api/course-resources', { headers: { 'x-escen-year': securityIds.year } }));
+  expect(response.status).toBe(200);
+  const directory = await response.json() as CourseResourcesDirectory;
+  expect(directory.onlineSessions.map(s => s.id)).toEqual([uuid(800)]);
+  expect(directory.courses.find(c => c.assignmentId === securityIds.assignment(0))?.totalSessions).toBe(1);
+  expect(directory.courses.find(c => c.assignmentId === securityIds.assignment(4))?.totalSessions).toBe(0);
+  expect(directory.courses.some(c => c.assignmentId === securityIds.assignment(1))).toBe(false);
+});
+
 test('Cours étudiants : liens et replay de leur groupe uniquement, aucun lien Teams de repli', async () => {
   const context = securityContext(ROLES.STUD, { studentId: uuid(600), teacherId: null, grants: [{ role_code: 'STUD', role_name: ROLES.STUD, site_id: null, group_id: securityIds.group, academic_year_id: securityIds.year }] });
   const { snapshot: campus } = evaluationSecurityRoute(context);
