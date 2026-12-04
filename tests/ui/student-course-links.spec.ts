@@ -209,6 +209,8 @@ test('Délégué : consultation et supports conservés, gestion Teams et replays
   const { snapshot: campus } = evaluationSecurityRoute(context);
   campus.tables.sessions = [{ id: uuid(800), assignment_id: securityIds.assignment(0), offering_id: uuid(40), group_id: securityIds.group, teacher_id: securityIds.teacher, starts_at: '2026-06-16T18:30:00Z', ends_at: '2026-06-16T20:30:00Z', status: 'PLANIFIE', mode: 'EN_LIGNE', meeting_id: 'confirmed-meeting', meeting_url: joinUrl, recording_url: replayUrl }];
   campus.tables.course_resources = [{ id: uuid(810), assignment_id: securityIds.assignment(0), session_id: uuid(800), academic_year_id: securityIds.year, offering_id: uuid(40), group_id: securityIds.group, component_id: uuid(60), kind: 'ENREGISTREMENT', resource_url: replayUrl, uploaded_by: context.accountId }];
+  campus.tables.course_resources.push({ ...campus.tables.course_resources[0], id: uuid(811), group_id: securityIds.otherGroup, assignment_id: securityIds.assignment(1), session_id: null });
+  campus.tables.enrollment_groups.push({ ...campus.tables.enrollment_groups[0], id: uuid(790), group_id: securityIds.otherGroup, historical_only: true });
   const writes: unknown[] = [];
   const client = { rpc: async (name: string, args?: unknown) => {
     if (name === 'escen_backend_snapshot') return { data: campus };
@@ -221,6 +223,14 @@ test('Délégué : consultation et supports conservés, gestion Teams et replays
   const directory = await (await route.GET(new Request('http://local.test/api/course-resources', { headers }))).json() as CourseResourcesDirectory;
   expect(directory.canManage).toBe(true);
   expect(directory.canScheduleOnline).toBe(false);
+  expect(directory.resources.map(r => r.id)).toEqual([uuid(810)]);
+  expect(directory.courses.every(c => c.groupId === securityIds.group)).toBe(true);
+  expect((await route.GET(new Request('http://local.test/api/course-resources?downloadId=' + uuid(811), { headers }))).status).toBe(404);
+  const wrongSession = await route.POST(new Request('http://local.test/api/course-resources', { method: 'POST', headers, body: JSON.stringify({
+    revision: 4, reason: 'Test du rattachement', action: 'create_resource', assignmentId: securityIds.assignment(0), sessionId: uuid(801),
+    kind: 'SUPPORT', title: 'Support de cours', resourceUrl: 'https://example.test/document',
+  }) }));
+  expect(wrongSession.status).toBe(404);
   expect(directory.onlineSessions).toHaveLength(1);
   expect(directory.onlineSessions[0]).toMatchObject({ meetingUrl: joinUrl, recordingUrl: replayUrl });
   const payloads = [

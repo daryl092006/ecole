@@ -16,6 +16,23 @@ export function participantGranted(snapshot: RelationalSnapshot, context: Persis
     && (!grant.academic_year_id || grant.academic_year_id === offering.academic_year_id));
 }
 
+export function currentDelegateMemberships(snapshot: RelationalSnapshot, context: PersistentContext) {
+  const today = new Date().toISOString().slice(0, 10);
+  const enrollments = new Set((snapshot.tables.enrollments || []).filter(e => context.studentId && e.student_id === context.studentId).map(e => e.id));
+  const memberships = (snapshot.tables.enrollment_groups || []).filter(link => enrollments.has(String(link.enrollment_id))
+    && link.historical_only !== true && (!link.valid_from || String(link.valid_from) <= today)
+    && (!link.valid_until || String(link.valid_until) > today));
+  const mandates = new Set((snapshot.tables.delegate_mandates || []).filter(m => m.role === 'DELEGUE'
+    && String(m.starts_on) <= today && (!m.ends_on || String(m.ends_on) > today)).map(m => m.enrollment_group_id));
+  const yearByOffering = new Map((snapshot.tables.academic_offerings || []).map(o => [o.id, o.academic_year_id]));
+  return memberships.filter(link => {
+    const sameYear = memberships.filter(other => yearByOffering.get(String(other.offering_id)) === yearByOffering.get(String(link.offering_id)));
+    const designated = sameYear.filter(other => mandates.has(other.id));
+    const classes = new Set((designated.length ? designated : sameYear).filter(other => participantGranted(snapshot, context, other)).map(other => other.group_id));
+    return classes.size === 1 && classes.has(link.group_id) && participantGranted(snapshot, context, link);
+  });
+}
+
 export function enrollmentParticipates(snapshot: RelationalSnapshot, session: DatabaseRow, participant: DatabaseRow, enrollmentId: string, strictAttendance = false) {
   const day = String(session.starts_at).slice(0, 10);
   const links = (snapshot.tables.enrollment_groups || []).filter(link => link.enrollment_id === enrollmentId
@@ -53,8 +70,10 @@ export function visibleSessionParticipants(snapshot: RelationalSnapshot, context
   if (context.role === ROLES.ENS && (!context.teacherId || (purpose === 'attendance'
     ? (session.replacement_teacher_id || session.teacher_id) !== context.teacherId
     : session.teacher_id !== context.teacherId && session.replacement_teacher_id !== context.teacherId))) return [];
+  const delegateMemberships = context.role === ROLES.DEL ? currentDelegateMemberships(snapshot, context) : null;
   return sessionParticipants(snapshot, session).filter(participant => {
     if (!participantGranted(snapshot, context, participant, yearId)) return false;
+    if (delegateMemberships && !delegateMemberships.some(link => link.group_id === participant.group_id && link.offering_id === participant.offering_id)) return false;
     if (context.role !== ROLES.DEL && context.role !== ROLES.STUD) return true;
     return !!context.studentId && rows('enrollments').some(enrollment => enrollment.student_id === context.studentId
       && enrollmentParticipates(snapshot, session, participant, enrollment.id, purpose === 'attendance' && context.role === ROLES.DEL));

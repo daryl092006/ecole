@@ -1,6 +1,6 @@
 import type { DatabaseRow, PersistentContext, RelationalSnapshot } from '@/types/persistence';
 import { ROLES, type Permission } from '@/types/permissions';
-import { attendanceEnrollmentIds, sessionParticipants, visibleSessionParticipants } from './sessionParticipantsService';
+import { attendanceEnrollmentIds, currentDelegateMemberships, sessionParticipants, visibleSessionParticipants } from './sessionParticipantsService';
 import { attendanceSessions } from './attendanceManagementService';
 import { visibleSupportTickets } from './persistentSupportService';
 import { visiblePurchases } from './persistentPurchaseService';
@@ -46,6 +46,7 @@ export function filterRelationalSnapshot(snapshot: RelationalSnapshot, context: 
   const personalEvaluationIds = new Set(rows('evaluation_candidates').filter(row => personalEnrollments.has(field(row, 'enrollment_id'))).map(row => row.evaluation_id));
   const personalHistoricalAssignmentIds = new Set(rows('evaluations').filter(row => personalEvaluationIds.has(row.id)).map(row => row.assignment_id));
   const personalCurrentGroupIds = new Set(rows('enrollment_groups').filter(row => personalEnrollments.has(field(row, 'enrollment_id')) && row.historical_only !== true).map(row => row.group_id));
+  const delegateMemberships = context.role === ROLES.DEL ? currentDelegateMemberships(snapshot, context) : [];
   const assignedSessionIds = new Set(rows('session_supervisors').filter(row => row.account_id === context.accountId).map(row => field(row,'session_id')));
   for (const link of rows('exam_room_supervisors').filter(row => row.account_id === context.accountId)) {
     const room = rows('exam_rooms').find(row => row.id === link.exam_room_id);
@@ -216,6 +217,12 @@ export function filterRelationalSnapshot(snapshot: RelationalSnapshot, context: 
       if (name === 'generated_documents') return studentIds.has(field(row,'student_id'));
       if (name === 'course_resources') {
         if (row.archived_at || !offeringIds.has(field(row, 'offering_id')) || !groupIds.has(field(row, 'group_id'))) return false;
+        if (context.role === ROLES.DEL) {
+          const inClass = delegateMemberships.some(link => link.group_id === row.group_id && link.offering_id === row.offering_id);
+          if (!inClass) return false;
+          if (row.session_id && !sessionScopes.get(field(row, 'session_id'))?.some(p => p.group_id === row.group_id && p.offering_id === row.offering_id)) return false;
+          return !row.assignment_id || assignments.some(a => a.id === row.assignment_id && a.group_id === row.group_id && a.offering_id === row.offering_id);
+        }
         if (!teacher) return true;
         if (row.session_id) return !!sessionScopes.get(field(row, 'session_id'))?.some(participant =>
           participant.group_id === row.group_id && participant.offering_id === row.offering_id);

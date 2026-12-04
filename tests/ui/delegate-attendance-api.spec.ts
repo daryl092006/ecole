@@ -55,6 +55,16 @@ test('Les portées de plusieurs attributions DEL ne peuvent pas être assemblée
   expect((await (await f.get()).json()).sessions).toEqual([]);
 });
 
+test('Deux classes inscrites : seul le mandat désigne la classe où émarger le professeur', async () => {
+  const f = delegateFixture();
+  const membership = f.snapshot.tables.enrollment_groups[0];
+  f.snapshot.tables.enrollment_groups.push({ ...membership, id: uuid(888), group_id: id.otherGroup });
+  expect((await (await f.get()).json()).sessions).toEqual([]);
+  f.snapshot.tables.delegate_mandates = [{ id: uuid(889), role: 'DELEGUE', enrollment_group_id: membership.id, starts_on: '2026-01-01' }];
+  expect((await (await f.get()).json()).sessions.map((s: { id: string }) => s.id)).toEqual([a.session, a.teacherSession]);
+  expect((await f.post({ action: 'record_teacher', sessionId: a.other, arrivedAt: '2026-11-01T08:00:00Z', leftAt: null, comment: '' })).status).toBe(404);
+});
+
 test('Le délégué ne dispense pas et ne décide pas des absences justifiées', async () => {
   const f = delegateFixture();
   for (const status of ['DISPENSE', 'ABSENT_JUSTIFIE', 'RETARD_JUSTIFIE']) {

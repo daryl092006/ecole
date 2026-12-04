@@ -5,6 +5,7 @@ import { requireAccount, requirePermission, RequestError, errorResponse } from '
 import { resolveAcademicYear } from '@/server/academicYearContext';
 import { boundedRequest } from '@/server/website';
 import { filterRelationalSnapshot } from '@/services/persistentPermissionsService';
+import { currentDelegateMemberships } from '@/services/sessionParticipantsService';
 import { filterSnapshotForAcademicYear } from '@/services/academicYearScopeService';
 import { createTeamsOnlineMeeting, syncTeamsMeetingRecording, TeamsIntegrationError } from '@/services/microsoftGraphService';
 import { formatSubjectCode } from '@/services/resaoCodeService';
@@ -94,7 +95,11 @@ async function loadContext(request: Request) {
   const year = await resolveAcademicYear(request, auth.client, auth.context, snapshot);
   const annual = filterSnapshotForAcademicYear(snapshot, year.selectedYearId);
   const scoped = filterRelationalSnapshot(annual, auth.context);
-  if ([ROLES.STUD, ROLES.DEL].includes(auth.context.role as typeof ROLES.STUD)) {
+  if (auth.context.role === ROLES.DEL) {
+    const memberships = currentDelegateMemberships(annual, auth.context);
+    scoped.tables.teaching_assignments = (scoped.tables.teaching_assignments || []).filter(a =>
+      memberships.some(link => link.group_id === a.group_id && link.offering_id === a.offering_id));
+  } else if (auth.context.role === ROLES.STUD) {
     const enrollmentIds = new Set((annual.tables.enrollments || []).filter(row => row.student_id === auth.context.studentId).map(row => row.id));
     const links = (annual.tables.enrollment_groups || []).filter(row => enrollmentIds.has(String(row.enrollment_id)));
     if (links.some(row => row.historical_only === true)) {
@@ -113,7 +118,7 @@ function buildDirectory(
   selectedYearId: string | null,
   canManage: boolean,
   canScheduleOnline: boolean,
-  teacherView: boolean
+  restrictToCourse: boolean
 ): CourseResourcesDirectory {
   const rows = (table: string) => scoped.tables[table] || [];
   const allRows = (table: string) => annual.tables[table] || snapshot.tables[table] || [];
@@ -150,9 +155,9 @@ function buildDirectory(
     return person ? `${String(person.firstname || '')} ${String(person.lastname || '')}`.trim() : 'Équipe académique';
   };
 
-  const sessions = rows('sessions').filter(s => s.status !== 'ANNULE' && (!teacherView || s.status !== 'REPORTE'));
+  const sessions = rows('sessions').filter(s => s.status !== 'ANNULE' && (!restrictToCourse || s.status !== 'REPORTE'));
   const participations = rows('session_participants');
-  const allParticipations = (teacherView ? participations : allRows('session_participants')).filter(p => p.active !== false);
+  const allParticipations = (restrictToCourse ? participations : allRows('session_participants')).filter(p => p.active !== false);
   const rawResources = (rows('course_resources') || []).filter(r => !r.archived_at);
 
   const sessionGroupInfo = (s: Record<string, unknown>) => {
@@ -203,7 +208,7 @@ function buildDirectory(
         participations.filter(p => String(p.assignment_id) === assignmentId).map(p => String(p.session_id))
       );
       const directSessions = sessions.filter(s => s.assignment_id === assignmentId || partSessionIds.has(String(s.id)));
-      const courseSessions = teacherView || directSessions.length > 0
+      const courseSessions = restrictToCourse || directSessions.length > 0
         ? directSessions
         : sessions.filter(s => {
             const meta = assignmentMeta.get(String(s.assignment_id));
@@ -218,7 +223,7 @@ function buildDirectory(
           });
       const onlineCount = courseSessions.filter(s => s.mode === 'EN_LIGNE').length;
       const courseRes = rawResources.filter(r => {
-        if (teacherView) {
+        if (restrictToCourse) {
           if (r.session_id) return directSessions.some(session => session.id === r.session_id);
           if (r.assignment_id) return r.assignment_id === assignmentId;
           return r.group_id === groupId && r.component_id === componentId && r.offering_id === offeringId;
@@ -259,7 +264,7 @@ function buildDirectory(
     })
     .sort((a, b) => a.groupName.localeCompare(b.groupName) || a.subjectName.localeCompare(b.subjectName));
 
-  const onlineSessions: OnlineCourseSessionItem[] = (teacherView ? sessions : rows('sessions'))
+  const onlineSessions: OnlineCourseSessionItem[] = (restrictToCourse ? sessions : rows('sessions'))
     .map(s => {
       const assignment = allRows('teaching_assignments').find(a => a.id === s.assignment_id);
       const compId = String(assignment?.component_id || '');
@@ -306,7 +311,7 @@ function buildDirectory(
       const subj = comp ? subjectsMap.get(comp.subjectId) : undefined;
       const assignment = r.assignment_id ? allRows('teaching_assignments').find(a => a.id === r.assignment_id) : undefined;
       const tInfo = assignment ? teacherInfo(String(assignment.teacher_id)) : { name: 'Équipe pédagogique', email: null };
-      const session = r.session_id ? allRows('sessions').find(s => s.id === r.session_id) : undefined;
+      const session = r.session_id ? (restrictToCourse ? rows('sessions') : allRows('sessions')).find(s => s.id === r.session_id) : undefined;
       const gInfo = session ? sessionGroupInfo(session) : null;
       return {
         id: String(r.id),
@@ -396,7 +401,7 @@ export async function GET(request: Request) {
             const session = (data.scoped.tables.sessions || []).find(
               row => (row.id === resource.session_id || (!resource.session_id && row.recording_url === resource.resource_url)) && row.status !== 'ANNULE'
             );
-            const fallbackMeetingSession = !session?.meeting_id
+            const fallbackMeetingSession = data.context.role !== ROLES.DEL && !session?.meeting_id
               ? (data.scoped.tables.sessions || []).find(row => row.meeting_id && row.status !== 'ANNULE' && (row.assignment_id === resource.assignment_id || row.group_id === resource.group_id))
                 || (data.snapshot.tables.sessions || []).find(row => row.meeting_id && row.status !== 'ANNULE')
               : null;
@@ -419,7 +424,7 @@ export async function GET(request: Request) {
     const canManage = writableYear && data.context.permissions.includes('course_resource.manage');
     const canScheduleOnline = writableYear && data.context.role !== ROLES.DEL && (data.context.permissions.includes('schedule.update') || data.context.permissions.includes('course_resource.manage'));
 
-    const directory = buildDirectory(data.snapshot, data.annual, data.scoped, data.year.selectedYearId, canManage, canScheduleOnline, data.context.role === ROLES.ENS);
+    const directory = buildDirectory(data.snapshot, data.annual, data.scoped, data.year.selectedYearId, canManage, canScheduleOnline, data.context.role === ROLES.ENS || data.context.role === ROLES.DEL);
     return Response.json(directory, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return errorResponse(error);
@@ -466,6 +471,12 @@ export async function POST(request: Request) {
       requirePermission(data.context, 'course_resource.manage');
       const assignment = (data.scoped.tables.teaching_assignments || []).find(a => a.id === body.assignmentId && !a.archived_at);
       if (!assignment) throw new RequestError(404, 'Cours ou affectation introuvable dans votre périmètre.');
+      if (data.context.role === ROLES.DEL && body.sessionId) {
+        const session = data.scoped.tables.sessions?.find(s => s.id === body.sessionId);
+        const attached = session && (session.assignment_id === assignment.id || data.scoped.tables.session_participants?.some(p =>
+          p.session_id === session.id && p.assignment_id === assignment.id));
+        if (!attached) throw new RequestError(404, 'Séance introuvable pour ce cours de votre classe.');
+      }
       if (data.context.role === ROLES.ENS && (!data.context.teacherId || assignment.teacher_id !== data.context.teacherId)) {
         throw new RequestError(403, 'Vous ne pouvez déposer des supports que pour vos propres enseignements.');
       }
