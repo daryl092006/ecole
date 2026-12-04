@@ -122,11 +122,18 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
   });
 
   const [pendingTransition, setPendingTransition] = useState<GradeWorkflowStatus | null>(null);
+  const confirmPanelRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [returnOpen, setReturnOpen] = useState(false);
   const [returnReason, setReturnReason] = useState('');
   const [correctingGradeId, setCorrectingGradeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pendingTransition || correctingGradeId || returnOpen) {
+      confirmPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [pendingTransition, correctingGradeId, returnOpen]);
   const [correctionValue, setCorrectionValue] = useState('');
   const [correctionReason, setCorrectionReason] = useState('');
   const [copyCandidateId, setCopyCandidateId] = useState('');
@@ -299,7 +306,99 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
         </div>
 
         {error && !pendingTransition && !correctingGradeId && <div className="restricted-box mb-2" role="alert">{error}</div>}
-        {success && <div role="status" className="mb-2" style={{ color: 'var(--success)', fontWeight: 600 }}>{success}</div>}
+        {success && <div role="status" className="info-box mb-2">{success}</div>}
+
+        <div ref={confirmPanelRef}>
+          {pendingTransition && (
+            <ReviewedForm
+              key={pendingTransition}
+              className="card mb-2"
+              reviewInitially
+              busy={busy}
+              error={error}
+              confirmLabel={transitionLabels[pendingTransition]!}
+              consequence={transitionConsequences[pendingTransition]!}
+              fields={[
+                { label: 'Évaluation', value: String(evaluation.name) },
+                { label: 'Copies notées', value: `${numericGrades.length - unprocessedCount} / ${candidates.length}` },
+                {
+                  label: unprocessedCount ? 'Moyenne provisoire /20' : 'Moyenne /20',
+                  value: numericGrades.length
+                    ? `${(numericGrades.reduce((sum, value) => sum + value, 0) / numericGrades.length).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} / 20 (Min ${Math.min(...numericGrades).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} · Max ${Math.max(...numericGrades).toLocaleString('fr-FR', { maximumFractionDigits: 2 })})`
+                    : 'Aucune note chiffrée',
+                },
+                ...(absenceCount > 0 ? [{ label: 'Absences', value: String(absenceCount) }] : []),
+                ...(pendingCorrectionCount > 0 ? [{ label: 'En attente de note', value: String(pendingCorrectionCount) }] : []),
+                ...(unprocessedCount > 0 ? [{ label: 'Copies non traitées (soumission bloquée)', value: String(unprocessedCount) }] : []),
+              ]}
+              onCancelReview={() => setPendingTransition(null)}
+              onConfirm={() => { void handleTransition(pendingTransition); }}
+            />
+          )}
+
+          {correctingGradeId && (
+            <ReviewedForm className="card mb-2" aria-label="Formulaire de correction de note" busy={busy} error={error}
+              confirmLabel="Confirmer la révision de note" validate={() => validCorrection ? null : 'La note doit être un nombre compris entre 0 et 20.'}
+              fields={[{ label: 'Note /20', previous: String(evaluationGradeValue(grades.find(grade => grade.id === correctingGradeId)) ?? ''), value: correctionValue }]}
+              consequence="La note publiée sera corrigée. L’ancienne valeur et l’auteur resteront conservés dans l’historique."
+              onConfirm={() => { void handleCorrectGradeSubmit(correctingGradeId); }}>
+              <h3>Corriger une note publiée</h3>
+              <p className="cell-sub">
+                Conformément aux règles institutionnelles ESCEN, toute modification d’une note publiée est conservée à vie dans le registre d’audit.
+              </p>
+              <div className="form-grid mb-2">
+                <label className="form-group">
+                  Nouvelle note / 20
+                  <input
+                    type="number"
+                    min="0"
+                    max="20"
+                    step="0.25"
+                    required
+                    className="input"
+                    value={correctionValue}
+                    onChange={e => setCorrectionValue(e.target.value)}
+                  />
+                </label>
+              </div>
+              <DrawerActions>
+                <DrawerCloseButton className="btn btn-outline" onClose={() => setCorrectingGradeId(null)}>
+                  Annuler
+                </DrawerCloseButton>
+                <button
+                  className="btn btn-primary"
+                  disabled={busy || !validCorrection}
+                  type="submit"
+                >
+                  Valider la révision
+                </button>
+              </DrawerActions>
+            </ReviewedForm>
+          )}
+
+          {returnOpen && (
+            <form className="card mb-2" aria-label="Renvoyer à l'enseignant" aria-busy={busy} onSubmit={event => { event.preventDefault(); void handleTransition('SAISIES', returnReason.trim() || 'Retour des notes pour vérification'); }}>
+              <fieldset className="permission-fieldset" disabled={busy}>
+                <h3>Renvoyer les notes à l’enseignant</h3>
+                <p className="cell-sub">
+                  Confirmez le retour des notes à l’enseignant pour corrections ou vérifications avant nouvelle soumission.
+                </p>
+                <DrawerActions>
+                  <DrawerCloseButton className="btn btn-outline" onClose={() => setReturnOpen(false)}>
+                    Annuler
+                  </DrawerCloseButton>
+                  <button
+                    className="btn btn-primary"
+                    disabled={busy}
+                    type="submit"
+                  >
+                    Confirmer le retour
+                  </button>
+                </DrawerActions>
+              </fieldset>
+            </form>
+          )}
+        </div>
 
         <form aria-label="Saisie des notes" aria-busy={busy} onSubmit={event => { event.preventDefault(); void handleSaveGrades(); }}>
         <fieldset className="permission-fieldset" disabled={busy || !!pendingTransition}>
@@ -527,47 +626,6 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
         </fieldset>
         </form>
 
-        {/* Formulaire modal de correction de note publiée */}
-        {correctingGradeId && (
-          <ReviewedForm className="card mb-2" aria-label="Formulaire de correction de note" busy={busy} error={error}
-            confirmLabel="Confirmer la révision de note" validate={() => validCorrection ? null : 'La note doit être un nombre compris entre 0 et 20.'}
-            fields={[{ label: 'Note /20', previous: String(evaluationGradeValue(grades.find(grade => grade.id === correctingGradeId)) ?? ''), value: correctionValue }]}
-            consequence="La note publiée sera corrigée. L’ancienne valeur et l’auteur resteront conservés dans l’historique."
-            onConfirm={() => { void handleCorrectGradeSubmit(correctingGradeId); }}>
-            <h3>Corriger une note publiée</h3>
-            <p className="cell-sub">
-              Conformément aux règles institutionnelles ESCEN, toute modification d’une note publiée est conservée à vie dans le registre d’audit.
-            </p>
-            <div className="form-grid mb-2">
-              <label className="form-group">
-                Nouvelle note / 20
-                <input
-                  type="number"
-                  min="0"
-                  max="20"
-                  step="0.25"
-                  required
-                  className="input"
-                  value={correctionValue}
-                  onChange={e => setCorrectionValue(e.target.value)}
-                />
-              </label>
-            </div>
-            <DrawerActions>
-              <DrawerCloseButton className="btn btn-outline" onClose={() => setCorrectingGradeId(null)}>
-                Annuler
-              </DrawerCloseButton>
-              <button
-                className="btn btn-primary"
-                disabled={busy || !validCorrection}
-                type="submit"
-              >
-                Valider la révision
-              </button>
-            </DrawerActions>
-          </ReviewedForm>
-        )}
-
         {/* Actions du workflow */}
         {!pendingTransition && !correctingGradeId && !returnOpen && <DrawerActions>
           {canEnter && (
@@ -595,7 +653,7 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
 
           {canReview && status === 'SOUMISES' && (
             <button
-              className="btn btn-primary"
+              className={canApprove ? 'btn btn-outline' : 'btn btn-primary'}
               disabled={busy}
               onClick={() => { setError(''); setPendingTransition('A_CONTROLER'); }}
             >
@@ -634,38 +692,6 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
           )}
         </DrawerActions>}
 
-        {pendingTransition && <ReviewedForm key={pendingTransition} reviewInitially busy={busy} error={error}
-          confirmLabel={transitionLabels[pendingTransition]!} consequence={transitionConsequences[pendingTransition]!}
-          fields={[{ label: 'Évaluation', value: String(evaluation.name) }, { label: 'Notes chiffrées', value: String(numericGrades.length - unprocessedCount) },
-            { label: 'Copies non traitées (soumission bloquée)', value: String(unprocessedCount) },
-            { label: 'Absences', value: String(absenceCount) }, { label: 'Sans note', value: String(pendingCorrectionCount) },
-            { label: unprocessedCount ? 'Moyenne provisoire /20 (copies non traitées à zéro)' : 'Moyenne /20', value: numericGrades.length ? (numericGrades.reduce((sum, value) => sum + value, 0) / numericGrades.length).toLocaleString('fr-FR', { maximumFractionDigits: 2 }) : 'Aucune note chiffrée' }]}
-          onCancelReview={() => setPendingTransition(null)} onConfirm={() => { void handleTransition(pendingTransition); }} />}
-
-        {/* Panneau de renvoi à l'enseignant */}
-        {returnOpen && (
-          <form className="card mb-2" aria-label="Renvoyer à l'enseignant" aria-busy={busy} onSubmit={event => { event.preventDefault(); void handleTransition('SAISIES', returnReason.trim() || 'Retour des notes pour vérification'); }}>
-            <fieldset className="permission-fieldset" disabled={busy}>
-            <h3>Renvoyer les notes à l’enseignant</h3>
-            <p className="cell-sub">
-              Confirmez le retour des notes à l’enseignant pour corrections ou vérifications avant nouvelle soumission.
-            </p>
-            <DrawerActions>
-              <DrawerCloseButton className="btn btn-outline" onClose={() => setReturnOpen(false)}>
-                Annuler
-              </DrawerCloseButton>
-              <button
-                className="btn btn-primary"
-                disabled={busy}
-                type="submit"
-              >
-                Confirmer le retour
-              </button>
-            </DrawerActions>
-            </fieldset>
-          </form>
-        )}
-
         {/* Historique des transitions et révisions */}
         {(transitions.length > 0 || revisions.length > 0) && (
           <SecondaryDetails className="mt-2" title={`Historique et traçabilité (${transitions.length + revisions.length} événements)`}>
@@ -676,7 +702,7 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
             ))}
             {transitions.map(t => (
               <p key={t.id} className="cell-sub">
-                {String(t.from_status)} → <strong>{String(t.to_status)}</strong>
+                {formatWorkflowStatusLabel(t.from_status)} → <strong>{formatWorkflowStatusLabel(t.to_status)}</strong>
                 {t.reason ? ` · Motif : ${String(t.reason)}` : ''} · {new Date(String(t.happened_at || '')).toLocaleString('fr-FR')}
               </p>
             ))}
