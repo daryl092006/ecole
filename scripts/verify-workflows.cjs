@@ -33,6 +33,8 @@ const input = { matricule: 'S1', firstname: 'Alice', lastname: 'Test', email: 'a
 const student = createRegisteredStudent(input, [], [group], ROLES.LOG);
 assert.doesNotThrow(() => createRegisteredStudent(input, [], [group], ROLES.IT));
 assert.throws(() => createRegisteredStudent(input, [student], [group], ROLES.LOG));
+const paymentClock = require('node:test').mock.timers;
+paymentClock.enable({ apis: ['Date'], now: new Date('2026-11-15T12:00:00Z') });
 const contract = createFinancialContract(student, 1000, ['2026-11-01', '2026-12-01'], ROLES.RAF);
 const first = recordLocalPayment(contract.student, contract.fee, 300, 'VIREMENT', ROLES.RAF, 1);
 assert.equal(first.updatedStudent.financials.installments[0].status, 'Partiellement payée');
@@ -43,6 +45,7 @@ assert.equal(second.updatedStudent.financials.remaining, 500);
 assert.throws(() => recordLocalPayment(second.updatedStudent, contract.fee, 501, 'VIREMENT', ROLES.RAF, 3));
 assert.doesNotThrow(() => recordLocalPayment(contract.student, contract.fee, 1, 'VIREMENT', ROLES.IT, 3));
 assert.throws(() => cancelLocalPayment(first.payment, first.updatedStudent, 'Erreur', ROLES.RAF));
+paymentClock.reset();
 let evaluation = createEvaluation({ id: 'E1', classId: 'C1', name: 'Examen', type: 'Examen', date: '2026-11-01', grades: [{ matricule: 'S1', value: null }] }, ROLES.ENS, 'T1', 'T1');
 const teacher = { actor: 'T1', role: ROLES.ENS, teacherId: 'T1' };
 const academic = { actor: 'DA1', role: ROLES.DA };
