@@ -6114,7 +6114,7 @@ form > .drawer-form-actions,
 .assessment-search-filters .input, .assessment-search-filters .select-input { min-height: 42px; border-radius: 8px; font-size: .8rem; background: var(--bg-card); }
 .assessment-search-input { position: relative; display: block; }
 .assessment-search-input > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
-.assessment-dashboard .assessment-search-input .input { width: 100%; padding-left: 39px !important; }
+.assessment-search-input .input { width: 100%; padding-left: 39px !important; }
 .assessment-dashboard .panel-filter-options { justify-content: flex-end; gap: 12px; margin-top: 16px; }
 .assessment-dashboard .panel-filter-options > .checkbox-field { margin-right: auto; font-size: .77rem; }
 .assessment-dashboard .panel-filter-options .btn { gap: 7px; border-radius: 8px; font-size: .75rem; }

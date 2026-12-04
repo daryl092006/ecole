@@ -20,6 +20,7 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
   const [selected, setSelected] = useState(candidateId && allAttempts.length === 1 ? String(allAttempts[0].id) : '');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'TO_GRADE' | 'GRADED' | 'IN_PROGRESS'>('ALL');
+  const [showAllQuestionsByAttempt, setShowAllQuestionsByAttempt] = useState<Record<string, boolean>>({});
   const [questionScores, setQuestionScores] = useState<Record<string, Record<string, string>>>({});
   const [manualFinals, setManualFinals] = useState<Record<string, string>>({});
   const [busyAttemptId, setBusyAttemptId] = useState('');
@@ -228,6 +229,23 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
         }, 0);
 
         const hasQcmQuestions = questions.some(q => ['QCM_SIMPLE', 'QCM_MULTIPLE'].includes(String(q.kind)));
+        const manualQuestionsCount = questions.filter(q => !['QCM_SIMPLE', 'QCM_MULTIPLE'].includes(String(q.kind))).length;
+        const qcmPointsMax = roundMark(questions.reduce((sum, q) => (
+          ['QCM_SIMPLE', 'QCM_MULTIPLE'].includes(String(q.kind)) ? sum + (Number(q.points) || 0) : sum
+        ), 0));
+        const qcmScore = roundMark(questions.reduce((sum, q) => {
+          if (!['QCM_SIMPLE', 'QCM_MULTIPLE'].includes(String(q.kind))) return sum;
+          const raw = attemptScores[String(q.id)];
+          if (raw !== undefined && raw !== '' && Number.isFinite(Number(raw))) return sum + Number(raw);
+          return sum + (getDefaultQuestionScore(String(q.id)) ?? 0);
+        }, 0));
+        const hasMixedQuestionTypes = hasQcmQuestions && manualQuestionsCount > 0;
+        const showAllQuestions = !hasMixedQuestionTypes || Boolean(showAllQuestionsByAttempt[String(attempt.id)]);
+        const visibleQuestions = showAllQuestions
+          ? questions.map((question, originalIndex) => ({ question, originalIndex }))
+          : questions
+              .map((question, originalIndex) => ({ question, originalIndex }))
+              .filter(({ question }) => !['QCM_SIMPLE', 'QCM_MULTIPLE'].includes(String(question.kind)));
         const suggestedMarkOn20 = totalPaperPoints > 0 ? roundMark((rawTotal / totalPaperPoints) * 20) : roundMark(rawTotal);
         const existingNumericGrade = evaluationGradeValue(grade);
         const finalInput =
@@ -260,6 +278,11 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
                     <span className="pill pill-subtle">
                       {attempt.completion_status === 'NON_TRAITE' ? 'Non traitée' : attempt.completion_status === 'PARTIELLE' ? 'Partielle' : attempt.completion_status === 'COMPLETE' ? 'Complète' : 'En cours'}
                     </span>
+                    {hasQcmQuestions && qcmPointsMax > 0 && (
+                      <span className="pill pill-default">
+                        QCM : {qcmScore.toLocaleString('fr-FR')} / {qcmPointsMax.toLocaleString('fr-FR')}
+                      </span>
+                    )}
                     {ungradedManualCount > 0 && existingNumericGrade === null && (
                       <span className="pill pill-warning">{ungradedManualCount} question(s) ouverte(s) à noter</span>
                     )}
@@ -291,7 +314,30 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
 
             {selected === attempt.id && (
               <div style={{ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
-                {questions.map((question, qIndex) => {
+                {hasMixedQuestionTypes && (
+                  <div className="btn-group mb-2" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                    <div className="btn-group" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${!showAllQuestions ? 'btn-primary' : 'btn-outline'}`}
+                        onClick={() => setShowAllQuestionsByAttempt(prev => ({ ...prev, [String(attempt.id)]: false }))}
+                      >
+                        Questions ouvertes à noter ({manualQuestionsCount})
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${showAllQuestions ? 'btn-primary' : 'btn-outline'}`}
+                        onClick={() => setShowAllQuestionsByAttempt(prev => ({ ...prev, [String(attempt.id)]: true }))}
+                      >
+                        Toutes les questions ({questions.length})
+                      </button>
+                    </div>
+                    <span className="cell-sub">
+                      QCM auto-corrigé : <strong>{qcmScore.toLocaleString('fr-FR')} / {qcmPointsMax.toLocaleString('fr-FR')}</strong>
+                    </span>
+                  </div>
+                )}
+                {visibleQuestions.map(({ question, originalIndex }, visibleIdx) => {
                   const response = answers.find(row => row.question_id === question.id)?.response as OnlineExamAnswer | undefined;
                   const choices = response?.option_ids || [];
                   const optionsForQuestion = (tables.exam_options || []).filter(row => row.question_id === question.id);
@@ -308,7 +354,7 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
                       : '';
                   const isTrueFalse = config.presentation === 'TRUE_FALSE';
 
-                  const prevPartId = qIndex > 0 ? String(questions[qIndex - 1]?.part_id || '') : '';
+                  const prevPartId = visibleIdx > 0 ? String(visibleQuestions[visibleIdx - 1]?.question.part_id || '') : '';
                   const currentPartId = String(question.part_id || '');
                   const partHeader = currentPartId && currentPartId !== prevPartId ? partById.get(currentPartId) : null;
 
@@ -320,7 +366,7 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
                         </p>
                       )}
                       <div className="online-exam-question-header">
-                        <strong>Question {qIndex + 1}</strong>
+                        <strong>Question {originalIndex + 1}</strong>
                         <span className="pill pill-default">Barème : {maxPts} pt{maxPts > 1 ? 's' : ''}</span>
                       </div>
                       <div className="subject-text">

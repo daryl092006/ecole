@@ -55,8 +55,25 @@ export default function EvaluationGradeDialog({
   const availableIds = evaluationIds?.length ? evaluationIds : [evaluationId];
   const [selectedEvaluationId, setSelectedEvaluationId] = useState(evaluationId);
   const evaluation = portal.relationalSnapshot.tables.evaluations?.find(row => row.id === selectedEvaluationId);
+  const evalContextLabel = (() => {
+    if (!evaluation) return 'Évaluation introuvable';
+    const tables = portal.relationalSnapshot.tables;
+    const assign = (tables.teaching_assignments || []).find(a => String(a.id) === String(evaluation.assignment_id));
+    const compId = evaluation.component_id || assign?.component_id;
+    const comp = (tables.curriculum_components || []).find(c => String(c.id) === String(compId));
+    const subj = comp && (tables.subjects || []).find(s => String(s.id) === String(comp.subject_id));
+    const groupId = evaluation.group_id || assign?.group_id;
+    const group = groupId ? (tables.groups || []).find(g => String(g.id) === String(groupId)) : undefined;
+    const evalName = String(evaluation.name || 'Évaluation');
+    const subjName = subj ? String(subj.name || subj.code || '') : '';
+    const groupName = group ? String(group.name || '') : '';
+    const baseTitle = subjName && !evalName.toLocaleLowerCase('fr').includes(subjName.toLocaleLowerCase('fr'))
+      ? `${subjName} · ${evalName}`
+      : evalName;
+    return groupName ? `Notes · ${baseTitle} (${groupName})` : `Notes · ${baseTitle}`;
+  })();
   const [busy, setBusy] = useState(false);
-  return <WorkPage title={evaluation ? `Notes · ${String(evaluation.name)}` : 'Évaluation introuvable'} onClose={onClose} busy={busy}>
+  return <WorkPage title={evalContextLabel} onClose={onClose} busy={busy}>
     {availableIds.length > 1 && (
       <div className="filter-bar mb-2">
         <label className="form-group">
@@ -123,6 +140,7 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
 
   const [pendingTransition, setPendingTransition] = useState<GradeWorkflowStatus | null>(null);
   const confirmPanelRef = useRef<HTMLDivElement>(null);
+  const feedbackRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [returnOpen, setReturnOpen] = useState(false);
@@ -134,6 +152,12 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
       confirmPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [pendingTransition, correctingGradeId, returnOpen]);
+
+  useEffect(() => {
+    if (error || success) {
+      feedbackRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [error, success]);
   const [correctionValue, setCorrectionValue] = useState('');
   const [correctionReason, setCorrectionReason] = useState('');
   const [copyCandidateId, setCopyCandidateId] = useState('');
@@ -142,6 +166,12 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
   const delivery = (snapshot.tables.exam_deliveries || []).find(d => d.evaluation_id === evaluationId);
   const session = delivery && (snapshot.tables.sessions || []).find(s => s.id === delivery.session_id);
   const isPaper = session ? session.mode === 'PAPIER' : copyCandidateIds.size === 0;
+  const evalAssignment = (snapshot.tables.teaching_assignments || []).find(a => String(a.id) === String(evaluation.assignment_id));
+  const evalComponent = (snapshot.tables.curriculum_components || []).find(c => String(c.id) === String(evaluation.component_id || evalAssignment?.component_id || ''));
+  const evalSubject = evalComponent && (snapshot.tables.subjects || []).find(s => String(s.id) === String(evalComponent.subject_id));
+  const evalGroup = (snapshot.tables.groups || []).find(g => String(g.id) === String(evaluation.group_id || evalAssignment?.group_id || ''));
+  const evalSubjectName = evalSubject ? String(evalSubject.name || evalSubject.code || '') : '';
+  const evalGroupName = evalGroup ? String(evalGroup.name || '') : '';
 
   const status = evaluation.status as GradeWorkflowStatus;
   const canEnter = portal.perms.permissions.includes('grade.enter') && ['BROUILLON', 'SAISIES'].includes(status) && !evaluation.cancelled_at;
@@ -172,6 +202,8 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
   const absenceCount = summaryRows.filter(item => item && ['ABSENT', 'JUSTIFIE'].includes(item.absence)).length;
   const unprocessedCount = summaryRows.filter(item => item?.absence === 'NON_TRAITE').length;
   const pendingCorrectionCount = candidates.length - numericGrades.length - absenceCount;
+  const allCandidatesHandled = candidates.length > 0 && pendingCorrectionCount === 0 && unprocessedCount === 0;
+  const hasAnyDraftEntry = numericGrades.length > 0 || absenceCount > 0 || unprocessedCount > 0;
   const nextCandidate = canEnter && candidates.find(candidate => {
     const draft = inputGrades[String(candidate.id)];
     return !evaluationGradeIsComplete(draft ? { value: draft.value.trim() || null, absence_status: draft.absence } : null);
@@ -182,7 +214,7 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
     VALIDEES: 'Confirmer la validation des notes', PUBLIEES: 'Confirmer la publication des résultats',
   };
   const transitionConsequences: Partial<Record<GradeWorkflowStatus, string>> = {
-    SOUMISES: 'Les notes saisies seront enregistrées puis transmises à la direction académique. ABSENT et JUSTIFIE comptent comme traités ; toute copie NON_TRAITE ou en attente de correction bloque la soumission. La saisie sera verrouillée jusqu’à un éventuel retour à l’enseignant.',
+    SOUMISES: 'Les notes saisies seront enregistrées puis transmises à la direction académique. Les absences (injustifiées ou justifiées) comptent comme traitées ; toute copie en attente de correction ou marquée non traitée bloque la soumission. La saisie sera verrouillée jusqu’à un éventuel retour à l’enseignant.',
     A_CONTROLER: 'Les notes passeront en contrôle académique. Elles ne seront pas encore publiées.',
     VALIDEES: 'Les notes seront validées par la direction académique. Leur publication reste une étape distincte.',
     PUBLIEES: 'Les résultats deviendront officiels et visibles par les étudiants autorisés. Toute correction ultérieure devra être motivée et tracée.',
@@ -194,7 +226,8 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
     setError('');
     setSuccess('');
     try {
-      await saveCurrentGrades(advance);
+      const shouldAdvance = advance || (status === 'BROUILLON' && hasAnyDraftEntry);
+      await saveCurrentGrades(shouldAdvance);
 
       portal.refreshCampus();
       setSuccess('Notes enregistrées avec succès.');
@@ -216,10 +249,10 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
       if (toStatus === 'SOUMISES' && canEnter) {
         const rows = payloadGrades();
         if (rows.some(row => row.absenceStatus === 'NON_TRAITE')) {
-          throw new Error('Traitez toutes les copies NON_TRAITE avant de soumettre les notes.');
+          throw new Error('Traitez toutes les copies marquées « non traitée » avant de soumettre les notes.');
         }
         if (!rows.length || rows.some(row => !evaluationGradeIsComplete({ value: row.value, absence_status: row.absenceStatus }))) {
-          throw new Error('Renseignez une note ou une absence ABSENT/JUSTIFIE pour chaque candidat.');
+          throw new Error('Renseignez une note ou un statut d’absence (injustifiée ou justifiée) pour chaque candidat.');
         }
         await saveCurrentGrades(status === 'BROUILLON');
         if (status === 'BROUILLON') fromStatus = 'SAISIES';
@@ -239,7 +272,7 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
       setPendingTransition(null);
       setReturnOpen(false);
       setReturnReason('');
-      setSuccess(`Statut mis à jour avec succès : ${toStatus}`);
+      setSuccess(`Statut mis à jour : ${formatWorkflowStatusLabel(toStatus)}.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors du changement d’état.');
     } finally {
@@ -305,8 +338,10 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
           </div>
         </div>
 
-        {error && !pendingTransition && !correctingGradeId && <div className="restricted-box mb-2" role="alert">{error}</div>}
-        {success && <div role="status" className="info-box mb-2">{success}</div>}
+        <div ref={feedbackRef}>
+          {error && !pendingTransition && !correctingGradeId && <div className="restricted-box mb-2" role="alert">{error}</div>}
+          {success && <div role="status" className="info-box mb-2">{success}</div>}
+        </div>
 
         <div ref={confirmPanelRef}>
           {pendingTransition && (
@@ -320,6 +355,8 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
               consequence={transitionConsequences[pendingTransition]!}
               fields={[
                 { label: 'Évaluation', value: String(evaluation.name) },
+                ...(evalSubjectName ? [{ label: 'Matière', value: evalSubjectName }] : []),
+                ...(evalGroupName ? [{ label: 'Classe / Groupe', value: evalGroupName }] : []),
                 { label: 'Copies notées', value: `${numericGrades.length - unprocessedCount} / ${candidates.length}` },
                 {
                   label: unprocessedCount ? 'Moyenne provisoire /20' : 'Moyenne /20',
@@ -577,16 +614,16 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
                         >
                           <option value="">
                             {item.value.trim() !== ''
-                              ? 'Présent · Copie corrigée (note chiffrée)'
+                              ? 'Présent · Note saisie'
                               : isPaper
-                              ? 'Présent · En attente de saisie de note'
+                              ? 'Présent · En attente de note'
                               : hasSubmittedOnlineCopy
-                              ? 'Présent · Copie remise — en attente de correction'
-                              : 'Présent / En attente de correction par l’enseignant'}
+                              ? 'Présent · Copie remise (à corriger)'
+                              : 'Aucune copie en ligne (à traiter)'}
                           </option>
-                          <option value="ABSENT">Absent à l’épreuve (injustifié)</option>
-                          <option value="JUSTIFIE">Absent excusé (justifié)</option>
-                          <option value="NON_TRAITE">Copie non traitée — soumission bloquée</option>
+                          <option value="ABSENT">Absent (injustifié)</option>
+                          <option value="JUSTIFIE">Absent justifié</option>
+                          <option value="NON_TRAITE">Copie non traitée (bloquant)</option>
                         </select>
                       ) : (
                         <span className={`pill ${grade?.absence_status ? 'pill-warning' : gradeValue != null ? 'pill-success' : 'pill-default'}`}>
@@ -629,22 +666,20 @@ function EvaluationGrades({ evaluationId, busy, setBusy }: { evaluationId: strin
         {/* Actions du workflow */}
         {!pendingTransition && !correctingGradeId && !returnOpen && <DrawerActions>
           {canEnter && (
-            <>
-              <button className="btn btn-outline" disabled={busy} onClick={() => handleSaveGrades(false)}>
-                Enregistrer les notes
-              </button>
-              {status === 'BROUILLON' && (
-                <button className="btn btn-outline" disabled={busy} onClick={() => handleSaveGrades(true)}>
-                  Marquer comme en saisie
-                </button>
-              )}
-            </>
+            <button
+              className={allCandidatesHandled && canSubmit ? 'btn btn-outline' : 'btn btn-primary'}
+              disabled={busy}
+              onClick={() => handleSaveGrades(false)}
+            >
+              Enregistrer les notes
+            </button>
           )}
 
           {canSubmit && (
             <button
-              className="btn btn-primary"
-              disabled={busy}
+              className={allCandidatesHandled ? 'btn btn-primary' : 'btn btn-outline'}
+              disabled={busy || !allCandidatesHandled}
+              title={!allCandidatesHandled ? `${pendingCorrectionCount + unprocessedCount} copie(s) encore à traiter avant soumission` : undefined}
               onClick={() => { setError(''); setPendingTransition('SOUMISES'); }}
             >
               Soumettre à la direction académique

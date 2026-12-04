@@ -319,11 +319,12 @@ export default function NativeAssessmentWorkspace({ category }: { category: Asse
               {candidates.map(candidate => {
                 const grade = gradeByCand.get(String(candidate.id));
                 const attempt = lastAttemptByCand.get(String(candidate.id));
+                const missingOnlineCopy = !isPaper && !attempt && !grade?.absence_status && evaluationGradeValue(grade) === null;
                 return (
                   <tr key={candidate.id}>
                     <td>{connectedRecordName('enrollments', data.tables.enrollments?.find(row => row.id === candidate.enrollment_id) || { id: String(candidate.enrollment_id) }, data)}</td>
-                    <td>{evaluationGradeNoteLabel(grade, attempt?.status)}</td>
-                    <td>{evaluationCandidateStatusLabel(grade, attempt?.status)}</td>
+                    <td>{missingOnlineCopy ? 'Aucune copie en ligne' : evaluationGradeNoteLabel(grade, attempt?.status)}</td>
+                    <td>{missingOnlineCopy ? 'Aucune copie remise en ligne (à traiter)' : evaluationCandidateStatusLabel(grade, attempt?.status)}</td>
                   </tr>
                 );
               })}

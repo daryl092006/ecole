@@ -89,6 +89,8 @@ export default function GradesWorkspace() {
 
     const getGroupId = (ev: DatabaseRow): string => {
       if (ev.group_id) return String(ev.group_id);
+      const rawAssign = (tables.teaching_assignments || []).find(a => String(a.id) === String(ev.assignment_id));
+      if (rawAssign?.group_id) return String(rawAssign.group_id);
       const assign = assignments.find(a => a.id === ev.assignment_id);
       return assign?.groupId ? String(assign.groupId) : '';
     };
