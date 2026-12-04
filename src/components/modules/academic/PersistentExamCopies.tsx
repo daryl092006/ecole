@@ -56,6 +56,22 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
 
   const roundMark = (value: number) => Math.round(Math.min(20, Math.max(0, value)) * 100) / 100;
 
+  const partsByPaper = (paperId: unknown) =>
+    [...(tables.exam_parts || []).filter(row => row.paper_id === paperId)].sort(
+      (a, b) => Number(a.position || 0) - Number(b.position || 0)
+    );
+
+  const sortedQuestionsForPaper = (paperId: unknown) => {
+    const parts = partsByPaper(paperId);
+    const partOrder = new Map(parts.map((part, idx) => [String(part.id), Number(part.position ?? idx + 1)]));
+    return [...(tables.exam_questions || []).filter(row => row.paper_id === paperId)].sort((a, b) => {
+      const pa = partOrder.get(String(a.part_id || '')) ?? 999;
+      const pb = partOrder.get(String(b.part_id || '')) ?? 999;
+      if (pa !== pb) return pa - pb;
+      return Number(a.position || 0) - Number(b.position || 0);
+    });
+  };
+
   const computeAttemptFinalMark = (attempt: (typeof allAttempts)[number]): number | null => {
     if (!['REMISE', 'EXPIREE'].includes(String(attempt.status))) return null;
     const manual = manualFinals[String(attempt.id)];
@@ -66,10 +82,16 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
     const grade = tables.grades?.find(row => row.candidate_id === attempt.candidate_id);
     const existing = evaluationGradeValue(grade);
     if (existing !== null) return existing;
-    const questions = [...(tables.exam_questions || []).filter(row => row.paper_id === attempt.paper_id)];
+    const questions = sortedQuestionsForPaper(attempt.paper_id);
     const totalPaperPoints = questions.reduce((sum, q) => sum + (Number(q.points) || 0), 0);
     if (totalPaperPoints <= 0) return null;
     const attemptScores = questionScores[String(attempt.id)] || {};
+    const hasUngradedManual = questions.some(q => {
+      if (['QCM_SIMPLE', 'QCM_MULTIPLE'].includes(String(q.kind))) return false;
+      const raw = attemptScores[String(q.id)];
+      return raw === undefined || raw === '' || !Number.isFinite(Number(raw));
+    });
+    if (hasUngradedManual) return null;
     const hasQcm = questions.some(q => ['QCM_SIMPLE', 'QCM_MULTIPLE'].includes(String(q.kind)));
     if (!hasQcm && Object.keys(attemptScores).length === 0) return null;
     const answers = (tables.exam_answers || []).filter(row => row.attempt_id === attempt.id);
@@ -172,11 +194,16 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
         const studentName = enrollment ? connectedRecordName('enrollments', enrollment, snapshot) : 'Candidat';
         const grade = tables.grades?.find(row => row.candidate_id === attempt.candidate_id);
         const answers = (tables.exam_answers || []).filter(row => row.attempt_id === attempt.id);
-        const questions = [...(tables.exam_questions || []).filter(row => row.paper_id === attempt.paper_id)].sort(
-          (a, b) => Number(a.position || 0) - Number(b.position || 0)
-        );
+        const paperParts = partsByPaper(attempt.paper_id);
+        const partById = new Map(paperParts.map(part => [String(part.id), part]));
+        const questions = sortedQuestionsForPaper(attempt.paper_id);
         const totalPaperPoints = questions.reduce((sum, q) => sum + (Number(q.points) || 0), 0);
         const attemptScores = questionScores[String(attempt.id)] || {};
+        const ungradedManualCount = questions.filter(q => {
+          if (['QCM_SIMPLE', 'QCM_MULTIPLE'].includes(String(q.kind))) return false;
+          const raw = attemptScores[String(q.id)];
+          return raw === undefined || raw === '' || !Number.isFinite(Number(raw));
+        }).length;
 
         const getDefaultQuestionScore = (questionId: string): number | null => {
           const q = questions.find(item => item.id === questionId);
@@ -233,6 +260,9 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
                     <span className="pill pill-subtle">
                       {attempt.completion_status === 'NON_TRAITE' ? 'Non traitée' : attempt.completion_status === 'PARTIELLE' ? 'Partielle' : attempt.completion_status === 'COMPLETE' ? 'Complète' : 'En cours'}
                     </span>
+                    {ungradedManualCount > 0 && existingNumericGrade === null && (
+                      <span className="pill pill-warning">{ungradedManualCount} question(s) ouverte(s) à noter</span>
+                    )}
                     {Boolean(attempt.submitted_at) && (
                       <span className="cell-sub">
                         Remise : {new Date(String(attempt.submitted_at)).toLocaleString('fr-FR')}
@@ -278,8 +308,17 @@ export default function PersistentExamCopies({ evaluationId, candidateId, onClos
                       : '';
                   const isTrueFalse = config.presentation === 'TRUE_FALSE';
 
+                  const prevPartId = qIndex > 0 ? String(questions[qIndex - 1]?.part_id || '') : '';
+                  const currentPartId = String(question.part_id || '');
+                  const partHeader = currentPartId && currentPartId !== prevPartId ? partById.get(currentPartId) : null;
+
                   return (
                     <section className="online-exam-question" key={question.id}>
+                      {partHeader && (
+                        <p className="cell-sub" style={{ margin: '0 0 8px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                          {String(partHeader.title || `Partie ${partHeader.position}`)}
+                        </p>
+                      )}
                       <div className="online-exam-question-header">
                         <strong>Question {qIndex + 1}</strong>
                         <span className="pill pill-default">Barème : {maxPts} pt{maxPts > 1 ? 's' : ''}</span>
